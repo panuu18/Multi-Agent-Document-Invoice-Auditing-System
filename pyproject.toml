@@ -45,6 +45,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "live: live Gemini API end-to-end smoke tests (requires GEMINI_API_KEY)",
 ]
