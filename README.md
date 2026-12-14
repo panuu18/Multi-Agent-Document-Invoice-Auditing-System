@@ -131,19 +131,17 @@ docker compose up --build
 | `tests/unit/test_rag_and_sqlite.py` | Cross-page policy chunking (`POL-001`–`POL-012`), SHA-256 cache invalidation, vendor-scoped duplicates, 3-way PO/GRN matching | **4 passed** | Deterministic offline |
 | `tests/integration/test_graph_hitl.py` | All 7 synthetic invoices end-to-end, `AsyncSqliteSaver` HITL pause/resume, mock LLM schema-repair retry, corrupt PDF routing | **9 passed** | Mocked LLM + `DEMO_MODE` |
 | `tests/integration/test_api_routes.py` | `/health`, `/audit`, `/audit/stream` SSE, PNG preview, `/resume`, `409` double-resume guard, `400` bad upload | **1 passed** | ASGI integration |
-| `tests/eval/test_live_smoke.py` | Live Gemini Vision + `gemini-embedding-001` end-to-end smoke test | **1 skipped** | Requires `GEMINI_API_KEY` |
-| **Total** | **26 collected tests** | **25 passed, 1 skipped** | Executed via `.venv\Scripts\python.exe -m pytest -v -r a` (`3.47s`) |
+| `tests/eval/test_live_smoke.py` | Live Gemini Vision + `gemini-embedding-001` end-to-end smoke test | **1 passed** | Verified against `gemini-3.5-flash-lite` |
+| **Total** | **26 collected tests** | **26 passed, 0 skipped** | Executed via `.venv\Scripts\python.exe -m pytest -v -r a` (`10.49s`) |
 
 ### Synthetic Evaluation Benchmark (`python tests/eval/run_eval.py`)
-Measured across all 7 synthetic invoices (`data/sample_invoices/ground_truth.json`) in `offline_deterministic_demo` mode:
+Measured across all 7 synthetic invoices (`data/sample_invoices/ground_truth.json`) in **both** live Gemini (`gemini-3.5-flash-lite` + `gemini-embedding-001`) and offline deterministic demo modes:
 
-| Metric | Measured Value |
-| :--- | :--- |
-| Documents Evaluated | `7` (2 clean incl. 2-page manifest; 5 adversarial: math error, policy violation, duplicate ID, unknown vendor/no PO, cumulative PO over-budget) |
-| Extraction Field Accuracy | `100.0%` |
-| Clean-Invoice False Positive Rate | `0.0%` |
-| High-Risk Recall | `100.0%` |
-| Average End-to-End Latency | `172.09 ms` (offline demo) |
-| P95 Latency | `252.67 ms` (offline demo) |
-
-> **Note:** To run the live Gemini Vision & `gemini-embedding-001` evaluation, set `GEMINI_API_KEY` in `.env` with `DEMO_MODE=false` and re-run `pytest -m live` and `python tests/eval/run_eval.py`.
+| Metric | Live Gemini (`gemini-3.5-flash-lite`) | Offline Deterministic Demo |
+| :--- | :--- | :--- |
+| Documents Evaluated | `7` (2 clean incl. 2-page manifest; 5 adversarial) | `7` |
+| Extraction Field Accuracy | `100.0%` | `100.0%` |
+| Clean-Invoice False Positive Rate | `0.0%` | `0.0%` |
+| High-Risk Recall | `100.0%` | `100.0%` |
+| Average End-to-End Latency | `6,612.21 ms` | `172.09 ms` |
+| P95 Latency | `10,132.31 ms` | `252.67 ms` |
