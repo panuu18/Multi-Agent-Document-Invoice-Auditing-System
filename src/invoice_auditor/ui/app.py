@@ -49,22 +49,27 @@ st.markdown(
 )
 
 
+def _make_client(timeout: float = 30.0) -> httpx.Client:
+    is_local = any(host in API_BASE_URL for host in ("127.0.0.1", "localhost", "://api:"))
+    return httpx.Client(timeout=timeout, trust_env=not is_local)
+
+
 def api_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    with httpx.Client(timeout=30.0) as client:
+    with _make_client(timeout=30.0) as client:
         resp = client.get(f"{API_BASE_URL}{path}", params=params)
         resp.raise_for_status()
         return resp.json()
 
 
 def api_get_bytes(path: str) -> bytes:
-    with httpx.Client(timeout=30.0) as client:
+    with _make_client(timeout=30.0) as client:
         resp = client.get(f"{API_BASE_URL}{path}")
         resp.raise_for_status()
         return resp.content
 
 
 def api_post_resume(thread_id: str, decision: str, reviewer: str, notes: str) -> dict[str, Any]:
-    with httpx.Client(timeout=60.0) as client:
+    with _make_client(timeout=60.0) as client:
         resp = client.post(
             f"{API_BASE_URL}/resume/{thread_id}",
             json={"decision": decision, "reviewer": reviewer, "notes": notes},
@@ -86,7 +91,7 @@ def stream_audit_upload(filename: str, file_bytes: bytes, content_type: str) -> 
     }
 
     with st.status("Running Multi-Agent Invoice Audit...", expanded=True) as status_box:
-        with httpx.Client(timeout=180.0) as client:
+        with _make_client(timeout=180.0) as client:
             files = {"file": (filename, file_bytes, content_type or "application/pdf")}
             with client.stream("POST", f"{API_BASE_URL}/audit/stream", files=files) as resp:
                 resp.raise_for_status()
