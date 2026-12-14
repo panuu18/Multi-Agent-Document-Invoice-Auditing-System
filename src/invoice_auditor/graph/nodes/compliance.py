@@ -49,8 +49,14 @@ _HARDWARE_KEYWORDS = re.compile(
 
 
 class SemanticPolicyFindings(BaseModel):
-    additional_violations: list[PolicyRuleViolation] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
+    additional_violations: list[PolicyRuleViolation] = Field(
+        default_factory=list,
+        description="Leave EMPTY [] unless a genuine unlisted violation exists (e.g., disguised banned expense under POL-009). Never report compliant items here.",
+    )
+    warnings: list[str] = Field(
+        default_factory=list,
+        description="Leave EMPTY [] unless there is an actual risk warning requiring attention. Never output 'compliant' or 'no violations found' statements.",
+    )
 
 
 def evaluate_deterministic_policy_rules(
@@ -282,7 +288,6 @@ def make_compliance_node(
             active_llm = ChatGoogleGenerativeAI(
                 model=settings.gemini_model,
                 google_api_key=settings.resolved_api_key,
-                temperature=0,
             )
 
         if active_llm is not None:
@@ -291,9 +296,14 @@ def make_compliance_node(
                     SemanticPolicyFindings, include_raw=True
                 )
                 prompt = (
-                    "Check this invoice against the retrieved company policy clauses for any subtle "
-                    "or implicit violations (such as disguised alcohol/entertainment/crypto, split "
-                    "invoices, or missing approvals) not already listed.\n\n"
+                    "Review this invoice ONLY for subtle semantic policy violations not caught by "
+                    "deterministic rules (e.g., disguised alcohol/entertainment/gambling/crypto/luxury "
+                    "gifts under POL-009, or suspicious split-invoice structuring).\n"
+                    "IMPORTANT RULES:\n"
+                    "- Do NOT re-check arithmetic (POL-007), duplicates (POL-008), PO budgets (POL-006), "
+                    "tax rates (POL-010), or currency (POL-011)—those are already checked deterministically.\n"
+                    "- If the invoice is compliant, return `additional_violations: []` and `warnings: []`.\n"
+                    "- NEVER put 'compliant', 'passes', or 'no violations found' notes into `additional_violations` or `warnings`.\n\n"
                     f"Invoice JSON:\n{json.dumps(raw_inv, indent=2)}\n\n"
                     f"Deterministic PO Match:\n{po_match.model_dump_json(indent=2)}\n\n"
                     f"Already Flagged Rule IDs: {[v.rule_id for v in violations]}\n\n"
@@ -302,7 +312,10 @@ def make_compliance_node(
                 resp = await structured_llm.ainvoke(
                     [
                         SystemMessage(
-                            content="You are a strict Corporate Compliance Policy Auditor. Cite exact rule_id values."
+                            content=(
+                                "You are a precise Corporate Compliance Auditor. Return empty lists [] "
+                                "when an invoice has no semantic violations. Never emit benign notes as violations or warnings."
+                            )
                         ),
                         HumanMessage(content=prompt),
                     ]
@@ -322,13 +335,28 @@ def make_compliance_node(
                             "total_tokens": int(usage.get("total_tokens", 0) or 0),
                         }
                 if semantic is not None:
+                    deterministic_only_rules = {"POL-006", "POL-007", "POL-008", "POL-010", "POL-011", "POL-012"}
+                    benign_phrases = (
+                        "no violations",
+                        "no subtle",
+                        "is compliant",
+                        "below 15%",
+                        "does not exceed",
+                        "passes",
+                    )
                     existing_keys = {(v.rule_id, v.reason[:40]) for v in violations}
                     for extra in semantic.additional_violations:
+                        if extra.rule_id in deterministic_only_rules:
+                            continue
+                        if any(p in extra.reason.lower() for p in benign_phrases):
+                            continue
                         if (extra.rule_id, extra.reason[:40]) not in existing_keys:
                             if not extra.source_excerpt and extra.rule_id in clause_text_by_id:
                                 extra.source_excerpt = clause_text_by_id[extra.rule_id]
                             violations.append(extra)
-                    warnings.extend(semantic.warnings)
+                    for w in semantic.warnings:
+                        if not any(p in w.lower() for p in benign_phrases) and w.strip():
+                            warnings.append(w)
             except Exception as exc:
                 warnings.append(f"Semantic policy LLM enrichment skipped: {exc}")
 

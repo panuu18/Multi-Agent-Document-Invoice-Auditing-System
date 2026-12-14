@@ -166,7 +166,6 @@ def make_extract_node(settings: Settings, llm: Any | None = None, demo_mode: boo
                 live_llm = ChatGoogleGenerativeAI(
                     model=settings.gemini_model,
                     google_api_key=settings.resolved_api_key,
-                    temperature=0,
                 )
                 messages = _build_extraction_messages(parsed)
                 invoice_data, token_usage = await _invoke_structured_with_repair(live_llm, messages)

@@ -133,7 +133,6 @@ def make_auditor_node(
             active_llm = ChatGoogleGenerativeAI(
                 model=settings.gemini_model,
                 google_api_key=settings.resolved_api_key,
-                temperature=0,
             )
 
         if active_llm is not None and state.get("extracted_invoice"):
@@ -143,7 +142,11 @@ def make_auditor_node(
                 )
                 prompt = (
                     "Synthesize an executive audit triage summary. You may NEVER downgrade a "
-                    f"deterministic risk floor of {floor_risk.value}.\n\n"
+                    f"deterministic risk floor of {floor_risk.value}.\n"
+                    "If deterministic findings are empty and floor_risk is LOW, keep "
+                    "suggested_risk_level as LOW—do NOT escalate clean multi-page invoices or "
+                    "compliant tax rates to MEDIUM.\n\n"
+                    f"Deterministic Risk Floor: {floor_risk.value}\n"
                     f"Hard-stop triggers: {triggers}\n"
                     f"Deterministic findings: {reasons}\n"
                     f"Invoice: {json.dumps(state.get('extracted_invoice'), indent=2)}"
