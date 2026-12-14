@@ -1,0 +1,25 @@
+# Environments
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime SQLite databases, FAISS caches, and uploaded PDFs
+data/db/
+data/uploads/
+*.db
+*.db-shm
+*.db-wal
+*.faiss
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

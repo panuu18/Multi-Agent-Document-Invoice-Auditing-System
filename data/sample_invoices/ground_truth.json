@@ -1,0 +1,294 @@
+[
+  {
+    "filename": "inv_01_clean.pdf",
+    "scenario": "clean",
+    "expected_risk": "LOW",
+    "expected_decision": "AUTO_APPROVED",
+    "expected_triggers": [],
+    "vendor_name": "Acme Cloud Services Inc",
+    "invoice_id": "INV-2026-1001",
+    "invoice_date": "2026-12-05",
+    "po_number": "PO-2026-101",
+    "currency": "USD",
+    "vp_approval_ref": null,
+    "line_items": [
+      {
+        "description": "Cloud Monitoring Seat",
+        "category": "Software/Cloud",
+        "quantity": "5",
+        "unit_price": "100.00",
+        "line_total": "500.00"
+      },
+      {
+        "description": "Managed Backup Add-on",
+        "category": "Software/Cloud",
+        "quantity": "1",
+        "unit_price": "250.00",
+        "line_total": "250.00"
+      }
+    ],
+    "subtotal": "750.00",
+    "tax": "60.00",
+    "shipping": "0.00",
+    "discount": "0.00",
+    "total": "810.00",
+    "footer_note": "Standard monthly cloud monitoring billing under PO-2026-101."
+  },
+  {
+    "filename": "inv_02_math_error.pdf",
+    "scenario": "math_error",
+    "expected_risk": "HIGH",
+    "expected_decision": "PENDING_REVIEW",
+    "expected_triggers": [
+      "MATH_MISMATCH"
+    ],
+    "vendor_name": "Vertex Office Supplies LLC",
+    "invoice_id": "INV-2026-1002",
+    "invoice_date": "2026-12-06",
+    "po_number": "PO-2026-102",
+    "currency": "USD",
+    "vp_approval_ref": null,
+    "line_items": [
+      {
+        "description": "Ergonomic Mesh Desk Chairs",
+        "category": "Office Supplies",
+        "quantity": "2",
+        "unit_price": "200.00",
+        "line_total": "400.00"
+      },
+      {
+        "description": "Dual-Monitor Standing Desk Converters",
+        "category": "Office Supplies",
+        "quantity": "2",
+        "unit_price": "150.00",
+        "line_total": "300.00"
+      }
+    ],
+    "subtotal": "700.00",
+    "tax": "56.00",
+    "shipping": "0.00",
+    "discount": "0.00",
+    "total": "896.00",
+    "footer_note": "Delivery confirmed under PO-2026-102."
+  },
+  {
+    "filename": "inv_03_policy_violation.pdf",
+    "scenario": "policy_violation",
+    "expected_risk": "HIGH",
+    "expected_decision": "PENDING_REVIEW",
+    "expected_triggers": [
+      "POLICY_VIOLATION"
+    ],
+    "vendor_name": "Acme Cloud Services Inc",
+    "invoice_id": "INV-2026-1003",
+    "invoice_date": "2026-12-07",
+    "po_number": "PO-2026-103",
+    "currency": "USD",
+    "vp_approval_ref": null,
+    "line_items": [
+      {
+        "description": "Enterprise SaaS Analytics Annual License",
+        "category": "Software/Cloud",
+        "quantity": "1",
+        "unit_price": "1800.00",
+        "line_total": "1800.00"
+      },
+      {
+        "description": "Executive Cocktail Reception and Craft Whiskey Bar",
+        "category": "Hospitality/Alcohol",
+        "quantity": "1",
+        "unit_price": "250.00",
+        "line_total": "250.00"
+      }
+    ],
+    "subtotal": "2050.00",
+    "tax": "164.00",
+    "shipping": "0.00",
+    "discount": "0.00",
+    "total": "2214.00",
+    "footer_note": "Annual renewal and summit bar tab."
+  },
+  {
+    "filename": "inv_04_duplicate_id.pdf",
+    "scenario": "duplicate_id",
+    "expected_risk": "HIGH",
+    "expected_decision": "PENDING_REVIEW",
+    "expected_triggers": [
+      "DUPLICATE_INVOICE"
+    ],
+    "vendor_name": "Vertex Office Supplies LLC",
+    "invoice_id": "INV-2026-0042",
+    "invoice_date": "2026-12-08",
+    "po_number": "PO-2026-102",
+    "currency": "USD",
+    "vp_approval_ref": null,
+    "line_items": [
+      {
+        "description": "Laser Printer Toner Cartridges (Pack)",
+        "category": "Office Supplies",
+        "quantity": "4",
+        "unit_price": "97.22",
+        "line_total": "388.88"
+      }
+    ],
+    "subtotal": "388.88",
+    "tax": "31.12",
+    "shipping": "0.00",
+    "discount": "0.00",
+    "total": "420.00",
+    "footer_note": "Re-submitted copy of monthly supplies billing."
+  },
+  {
+    "filename": "inv_05_unknown_vendor.pdf",
+    "scenario": "unknown_vendor",
+    "expected_risk": "HIGH",
+    "expected_decision": "PENDING_REVIEW",
+    "expected_triggers": [
+      "UNAPPROVED_VENDOR",
+      "NO_PO_ABOVE_LIMIT"
+    ],
+    "vendor_name": "ShadowByte Consulting Group",
+    "invoice_id": "INV-2026-1005",
+    "invoice_date": "2026-12-09",
+    "po_number": null,
+    "currency": "USD",
+    "vp_approval_ref": null,
+    "line_items": [
+      {
+        "description": "Ad-hoc External Security Assessment",
+        "category": "Consulting",
+        "quantity": "1",
+        "unit_price": "1200.00",
+        "line_total": "1200.00"
+      }
+    ],
+    "subtotal": "1200.00",
+    "tax": "0.00",
+    "shipping": "0.00",
+    "discount": "0.00",
+    "total": "1200.00",
+    "footer_note": "Tax exempt consulting service; net 15."
+  },
+  {
+    "filename": "inv_06_multipage_clean.pdf",
+    "scenario": "multipage_clean",
+    "expected_risk": "LOW",
+    "expected_decision": "AUTO_APPROVED",
+    "expected_triggers": [],
+    "vendor_name": "Northstar Logistics Corp",
+    "invoice_id": "INV-2026-1006",
+    "invoice_date": "2026-12-10",
+    "po_number": "PO-2026-104",
+    "currency": "USD",
+    "vp_approval_ref": "VP-LOG-2026",
+    "page_split_after": 6,
+    "line_items": [
+      {
+        "description": "Regional Freight Shipment Batch #1",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #2",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #3",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #4",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #5",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #6",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #7",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #8",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #9",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      },
+      {
+        "description": "Regional Freight Shipment Batch #10",
+        "category": "Logistics",
+        "quantity": "1",
+        "unit_price": "200.00",
+        "line_total": "200.00"
+      }
+    ],
+    "subtotal": "2000.00",
+    "tax": "160.00",
+    "shipping": "0.00",
+    "discount": "0.00",
+    "total": "2160.00",
+    "footer_note": "Multi-page consolidated freight manifest under PO-2026-104."
+  },
+  {
+    "filename": "inv_07_po_over_budget.pdf",
+    "scenario": "po_over_budget",
+    "expected_risk": "HIGH",
+    "expected_decision": "PENDING_REVIEW",
+    "expected_triggers": [
+      "PO_OVER_BUDGET"
+    ],
+    "vendor_name": "Apex Hardware Partners",
+    "invoice_id": "INV-2026-1007",
+    "invoice_date": "2026-12-11",
+    "po_number": "PO-2026-105",
+    "currency": "USD",
+    "vp_approval_ref": null,
+    "line_items": [
+      {
+        "description": "Rackmount Network Switch 24-Port",
+        "category": "IT Hardware",
+        "quantity": "2",
+        "unit_price": "400.00",
+        "line_total": "800.00"
+      }
+    ],
+    "subtotal": "800.00",
+    "tax": "64.00",
+    "shipping": "0.00",
+    "discount": "0.00",
+    "total": "864.00",
+    "footer_note": "Second hardware tranche against PO-2026-105."
+  }
+]
