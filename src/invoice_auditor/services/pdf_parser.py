@@ -212,13 +212,23 @@ def parse_invoice_from_text_deterministic(extracted_text: str) -> InvoiceData:
         "General",
     )
     line_items: list[LineItem] = []
+    skip_desc_prefixes = (
+        "description",
+        "category",
+        "qty",
+        "unit price",
+        "line total",
+        "invoice ",
+        "vendor name:",
+        "currency:",
+        "vp approval ref:",
+        "po number:",
+        "page ",
+    )
+    last_item_end = -1
     i = 0
     while i < len(lines):
         if lines[i] in known_categories and i >= 1 and i + 3 < len(lines):
-            desc_parts = [lines[i - 1]]
-            # Check if description wrapped across 2 lines (not a table header)
-            if i >= 2 and lines[i - 2] not in {"Line Total", "Description"} and not lines[i - 2].startswith("$"):
-                pass
             cat = lines[i]
             qty_str = lines[i + 1]
             unit_str = lines[i + 2]
@@ -228,15 +238,30 @@ def parse_invoice_from_text_deterministic(extracted_text: str) -> InvoiceData:
                 and unit_str.startswith("$")
                 and total_str.startswith("$")
             ):
+                desc_start = max(last_item_end + 1, i - 4)
+                desc_parts: list[str] = []
+                for idx in range(desc_start, i):
+                    cand = lines[idx]
+                    low = cand.lower()
+                    if any(low.startswith(p) for p in skip_desc_prefixes):
+                        continue
+                    if cand.startswith("$") or cand in {"NONE", "N/A"}:
+                        continue
+                    # Reset description collection if an earlier header field appeared
+                    if ":" in cand and idx < i - 1:
+                        desc_parts.clear()
+                        continue
+                    desc_parts.append(cand)
                 line_items.append(
                     LineItem(
-                        description=" ".join(desc_parts),
+                        description=" ".join(desc_parts) or lines[i - 1],
                         category=cat,
                         quantity=Decimal(qty_str),
                         unit_price=Decimal(unit_str.replace("$", "").replace(",", "")),
                         line_total=Decimal(total_str.replace("$", "").replace(",", "")),
                     )
                 )
+                last_item_end = i + 3
                 i += 4
                 continue
         i += 1
