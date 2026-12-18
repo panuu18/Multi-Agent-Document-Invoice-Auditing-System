@@ -20,4 +20,4 @@ RUN pip install --upgrade pip && \
 
 EXPOSE 8000 8501
 
-CMD ["uvicorn", "invoice_auditor.interfaces.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "if [ ! -f data/policy/company_procurement_policy.pdf ]; then python scripts/generate_synthetic_data.py; fi && exec uvicorn invoice_auditor.interfaces.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
