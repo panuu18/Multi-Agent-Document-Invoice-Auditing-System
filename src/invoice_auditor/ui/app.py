@@ -1,4 +1,4 @@
-"""Streamlit interactive dashboard for invoice auditing, live SSE trace, and HITL approvals."""
+"""Streamlit developer/demo dashboard with JWT RBAC auth, live SSE trace, and HITL controls."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ st.markdown(
     .decision-AUTO_APPROVED, .decision-HUMAN_APPROVED {
         background: #dcfce7; color: #14532d; border: 1px solid #4ade80;
     }
-    .decision-PENDING_REVIEW {
+    .decision-PENDING_REVIEW, .decision-QUEUED {
         background: #ffedd5; color: #9a3412; border: 1px solid #fdba74;
     }
     .decision-REJECTED {
@@ -54,46 +54,77 @@ def _make_client(timeout: float = 30.0) -> httpx.Client:
     return httpx.Client(timeout=timeout, trust_env=not is_local)
 
 
+def _auth_headers() -> dict[str, str]:
+    token = st.session_state.get("jwt_token")
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def ensure_dev_token(role: str, email: str) -> None:
+    if (
+        st.session_state.get("jwt_token")
+        and st.session_state.get("jwt_role") == role
+        and st.session_state.get("jwt_email") == email
+    ):
+        return
+    with _make_client(timeout=15.0) as client:
+        resp = client.post(
+            f"{API_BASE_URL}/api/v1/auth/dev-token",
+            json={"email": email, "role": role},
+        )
+        if resp.status_code == 200:
+            st.session_state["jwt_token"] = resp.json()["access_token"]
+            st.session_state["jwt_role"] = role
+            st.session_state["jwt_email"] = email
+
+
 def api_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     with _make_client(timeout=30.0) as client:
-        resp = client.get(f"{API_BASE_URL}{path}", params=params)
+        resp = client.get(f"{API_BASE_URL}{path}", params=params, headers=_auth_headers())
         resp.raise_for_status()
         return resp.json()
 
 
 def api_get_bytes(path: str) -> bytes:
     with _make_client(timeout=30.0) as client:
-        resp = client.get(f"{API_BASE_URL}{path}")
+        resp = client.get(f"{API_BASE_URL}{path}", headers=_auth_headers())
         resp.raise_for_status()
         return resp.content
 
 
-def api_post_resume(thread_id: str, decision: str, reviewer: str, notes: str) -> dict[str, Any]:
+def api_post_resume(thread_id: str, decision: str, notes: str) -> dict[str, Any]:
     with _make_client(timeout=60.0) as client:
         resp = client.post(
-            f"{API_BASE_URL}/resume/{thread_id}",
-            json={"decision": decision, "reviewer": reviewer, "notes": notes},
+            f"{API_BASE_URL}/api/v1/audits/{thread_id}/resume",
+            json={"decision": decision, "notes": notes},
+            headers=_auth_headers(),
         )
-        resp.raise_for_status()
+        if resp.status_code >= 400:
+            detail = resp.json().get("detail", resp.text) if "json" in resp.headers.get("content-type", "") else resp.text
+            raise RuntimeError(f"HTTP {resp.status_code}: {detail}")
         return resp.json()
 
 
 def stream_audit_upload(filename: str, file_bytes: bytes, content_type: str) -> dict[str, Any] | None:
-    """Stream SSE events from POST /audit/stream and render live node status."""
+    """Stream SSE events from POST /api/v1/audits/stream and render live node status."""
     final_payload: dict[str, Any] | None = None
     step_labels = {
         "extract_node": "1. Extractor Agent (PyMuPDF + Vision Schema)",
         "math_check_node": "2. Math & Sanity Node (Deterministic Decimal)",
-        "compliance_node": "3. Compliance & PO Matcher (SQLite + Policy RAG)",
+        "compliance_node": "3. Compliance & PO Matcher (SQL + Policy RAG)",
         "auditor_node": "4. Auditor & Triage Agent (Risk Scoring)",
         "human_review_node": "5. Human-in-the-Loop Gate",
-        "finalize_report_node": "6. Final Audit Report & Persistence",
+        "finalize_report_node": "6. Final Audit Report & Atomic Persistence",
     }
 
     with st.status("Running Multi-Agent Invoice Audit...", expanded=True) as status_box:
         with _make_client(timeout=180.0) as client:
             files = {"file": (filename, file_bytes, content_type or "application/pdf")}
-            with client.stream("POST", f"{API_BASE_URL}/audit/stream", files=files) as resp:
+            with client.stream(
+                "POST",
+                f"{API_BASE_URL}/api/v1/audits/stream",
+                files=files,
+                headers=_auth_headers(),
+            ) as resp:
                 resp.raise_for_status()
                 for line in resp.iter_lines():
                     if not line or not line.startswith("data:"):
@@ -149,10 +180,7 @@ def render_audit_detail(detail: dict[str, Any]) -> None:
     human_dec = values.get("human_decision") or report.get("human_decision")
 
     risk_level = (
-        risk.get("risk_level")
-        or report.get("risk_level")
-        or record.get("risk_level")
-        or "HIGH"
+        risk.get("risk_level") or report.get("risk_level") or record.get("risk_level") or "HIGH"
     )
     final_decision = (
         values.get("final_decision")
@@ -163,6 +191,7 @@ def render_audit_detail(detail: dict[str, Any]) -> None:
     triggers = risk.get("hard_stop_triggers") or report.get("hard_stop_triggers") or []
     rationale = risk.get("rationale") or report.get("summary") or ""
     page_count = max(1, int(values.get("page_count") or 1))
+    created_by = values.get("created_by") or record.get("created_by") or "unknown"
 
     col_preview, col_report = st.columns([1.0, 1.35], gap="large")
 
@@ -186,7 +215,7 @@ def render_audit_detail(detail: dict[str, Any]) -> None:
                     st.session_state[page_key] = curr_page + 1
                     st.rerun()
         try:
-            png_bytes = api_get_bytes(f"/audits/{thread_id}/pages/{st.session_state[page_key]}")
+            png_bytes = api_get_bytes(f"/api/v1/audits/{thread_id}/pages/{st.session_state[page_key]}")
             st.image(
                 png_bytes,
                 caption=f"{values.get('filename', 'Invoice')} — Page {st.session_state[page_key]}",
@@ -209,22 +238,30 @@ def render_audit_detail(detail: dict[str, Any]) -> None:
                 unsafe_allow_html=True,
             )
         with b3:
-            st.caption(f"Thread ID: `{thread_id}`")
+            st.caption(f"Thread: `{thread_id}` | Uploader: `{created_by}`")
 
         st.markdown(f"**Summary:** {rationale}")
         if triggers:
             st.error(f"**Hard-Stop Triggers:** {', '.join(triggers)}")
 
-        # HITL Interrupt Panel
         if status == "paused":
             st.warning(
-                "Execution is paused at `human_review_node` (`LangGraph interrupt`). "
-                "Review the findings and submit an Approve or Reject decision to resume."
+                "Paused at `human_review_node` (`LangGraph interrupt`). "
+                "RBAC, approval ceilings, and Separation of Duties are enforced server-side via JWT."
             )
+            current_actor_id = f"user-{str(st.session_state.get('jwt_role', '')).lower()}-{str(st.session_state.get('jwt_email', '')).split('@')[0]}"
+            if created_by == current_actor_id:
+                st.info(
+                    f"Separation of Duties active: `{created_by}` uploaded this invoice. "
+                    "Switch Active Role or Actor Email in the sidebar before approving, or click below to verify 403 SoD protection."
+                )
             with st.form(key=f"hitl_form_{thread_id}"):
-                reviewer = st.text_input("Reviewer Name", value="Finance Manager")
+                st.caption(
+                    f"Acting as **{st.session_state.get('jwt_email')}** "
+                    f"(`{st.session_state.get('jwt_role')}`)"
+                )
                 notes = st.text_area(
-                    "Decision Notes (recorded in audit trail)",
+                    "Decision Notes (recorded in immutable audit trail)",
                     value="Reviewed findings and verified supporting documentation.",
                 )
                 act1, act2 = st.columns(2)
@@ -240,16 +277,17 @@ def render_audit_detail(detail: dict[str, Any]) -> None:
             if approve_clicked or reject_clicked:
                 choice = "APPROVE" if approve_clicked else "REJECT"
                 try:
-                    api_post_resume(thread_id, choice, reviewer.strip() or "Finance Manager", notes.strip() or choice)
+                    api_post_resume(thread_id, choice, notes.strip() or choice)
                     st.success(f"Resumed thread `{thread_id}` with decision: {choice}")
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"Failed to resume audit: {exc}")
+                    st.error(f"Resume blocked: {exc}")
 
         elif human_dec:
             st.info(
                 f"**Human Decision:** {human_dec.get('decision')} by "
-                f"**{human_dec.get('reviewer')}** — {human_dec.get('notes')}"
+                f"**{human_dec.get('reviewer')}** (`{human_dec.get('reviewer_role', '')}`) — "
+                f"{human_dec.get('notes')}"
             )
 
         t_ext, t_math, t_comp, t_trace = st.tabs(
@@ -290,7 +328,10 @@ def render_audit_detail(detail: dict[str, Any]) -> None:
                 else:
                     st.success("Duplicate Check: No duplicate file hash or vendor+invoice ID found.")
             if po_res:
-                st.write(f"**PO Match Status:** `{po_res.get('match_status')}` | Approved Vendor: `{po_res.get('approved_vendor')}` ({po_res.get('vendor_similarity')}%)")
+                st.write(
+                    f"**PO Match Status:** `{po_res.get('match_status')}` | "
+                    f"Approved Vendor: `{po_res.get('approved_vendor')}` ({po_res.get('vendor_similarity')}%)"
+                )
                 for f in po_res.get("findings", []):
                     st.write(f"- {f}")
             if policy_res:
@@ -322,24 +363,28 @@ def render_audit_detail(detail: dict[str, Any]) -> None:
 def main() -> None:
     st.title("Multi-Agent Document & Invoice Auditing System")
     st.caption(
-        "LangGraph stateful orchestration · PyMuPDF ingestion · Deterministic Decimal math · "
-        "SQLite 3-way PO matching · Vector Policy RAG · HITL Interrupt Gate"
+        "Hexagonal Architecture · JWT RBAC + SoD · LangGraph HITL Checkpoints · "
+        "Decimal Math · 3-Way PO Matching · Vector Policy RAG"
     )
 
-    # Sidebar health & status
     with st.sidebar:
-        st.header("System Status")
+        st.header("Auth & Identity (Dev RBAC)")
+        role_options = ["VP_FINANCE", "FINANCE_REVIEWER", "AP_CLERK", "AUDITOR_READONLY"]
+        chosen_role = st.selectbox("Active Role", options=role_options, index=0)
+        default_email = f"{chosen_role.lower()}@acme.local"
+        chosen_email = st.text_input("Actor Email", value=default_email)
+
         try:
+            ensure_dev_token(chosen_role, chosen_email)
             health = api_get("/health")
             mode_label = "Live Gemini API" if not health.get("demo_mode") else "Offline Demo Mode"
             st.success(f"Backend Connected ({mode_label})")
             st.caption(
+                f"Storage: `{health.get('storage_backend')}` | Queue: `{health.get('queue_backend')}`\n\n"
                 f"Model: `{health.get('gemini_model')}`\n\n"
                 f"Vector Engine: `{health.get('index_engine')}` (`{health.get('embed_backend')}`)\n\n"
-                f"Policy Clauses Indexed: `{health.get('policy_chunks')}`"
+                f"Policy Clauses: `{health.get('policy_chunks')}`"
             )
-            if health.get("demo_mode"):
-                st.info("Running in DEMO_MODE. Set `GEMINI_API_KEY` in `.env` for Vision LLM.")
         except Exception as exc:
             st.error(f"FastAPI backend unreachable at {API_BASE_URL}: {exc}")
             st.stop()
@@ -369,7 +414,7 @@ def main() -> None:
         with sample_col:
             samples = []
             try:
-                samples = api_get("/sample-invoices").get("files", [])
+                samples = api_get("/api/v1/sample-invoices").get("files", [])
             except Exception:
                 pass
             selected_sample = st.selectbox(
@@ -384,30 +429,34 @@ def main() -> None:
             )
 
         if run_upload and uploaded is not None:
-            result = stream_audit_upload(
-                uploaded.name, uploaded.getvalue(), uploaded.type or "application/pdf"
-            )
-            if result:
-                st.session_state["active_thread_id"] = result["thread_id"]
-                st.rerun()
-
-        if run_sample and samples:
-            sample_path = SAMPLE_INVOICES_DIR / selected_sample
-            if sample_path.exists():
+            try:
                 result = stream_audit_upload(
-                    sample_path.name, sample_path.read_bytes(), "application/pdf"
+                    uploaded.name, uploaded.getvalue(), uploaded.type or "application/pdf"
                 )
                 if result:
                     st.session_state["active_thread_id"] = result["thread_id"]
                     st.rerun()
-            else:
-                st.error(f"Sample file not found: {sample_path}")
+            except Exception as exc:
+                st.error(f"Upload failed: {exc}")
+
+        if run_sample and samples:
+            sample_path = SAMPLE_INVOICES_DIR / selected_sample
+            if sample_path.exists():
+                try:
+                    result = stream_audit_upload(
+                        sample_path.name, sample_path.read_bytes(), "application/pdf"
+                    )
+                    if result:
+                        st.session_state["active_thread_id"] = result["thread_id"]
+                        st.rerun()
+                except Exception as exc:
+                    st.error(f"Sample audit failed: {exc}")
 
         active_tid = st.session_state.get("active_thread_id")
         if active_tid:
             st.divider()
             try:
-                detail = api_get(f"/audits/{active_tid}")
+                detail = api_get(f"/api/v1/audits/{active_tid}")
                 render_audit_detail(detail)
             except Exception as exc:
                 st.error(f"Could not load audit `{active_tid}`: {exc}")
@@ -415,7 +464,7 @@ def main() -> None:
     with tab_queue:
         st.subheader("High-Risk Invoices Pending Human Approval")
         try:
-            pending = api_get("/history", params={"status": "PENDING_REVIEW"}).get("runs", [])
+            pending = api_get("/api/v1/audits", params={"status": "PENDING_REVIEW"}).get("runs", [])
             if not pending:
                 st.success("No invoices are currently paused for human review.")
             else:
@@ -435,23 +484,24 @@ def main() -> None:
                             st.session_state["active_thread_id"] = run["thread_id"]
                             st.info("Loaded into 'Audit Workspace' tab.")
                         with st.expander("Decide Directly Here", expanded=False):
-                            q_rev = st.text_input(
-                                "Reviewer", value="Finance Manager", key=f"q_rev_{run['thread_id']}"
-                            )
                             q_notes = st.text_input(
-                                "Notes",
-                                value="Reviewed in HITL queue.",
-                                key=f"q_notes_{run['thread_id']}",
+                                "Notes", value="Reviewed in HITL queue.", key=f"q_notes_{run['thread_id']}"
                             )
                             qa1, qa2 = st.columns(2)
                             if qa1.button("Approve", type="primary", key=f"q_app_{run['thread_id']}"):
-                                api_post_resume(run["thread_id"], "APPROVE", q_rev, q_notes)
-                                st.session_state["active_thread_id"] = run["thread_id"]
-                                st.rerun()
+                                try:
+                                    api_post_resume(run["thread_id"], "APPROVE", q_notes)
+                                    st.session_state["active_thread_id"] = run["thread_id"]
+                                    st.rerun()
+                                except Exception as exc:
+                                    st.error(str(exc))
                             if qa2.button("Reject", key=f"q_rej_{run['thread_id']}"):
-                                api_post_resume(run["thread_id"], "REJECT", q_rev, q_notes)
-                                st.session_state["active_thread_id"] = run["thread_id"]
-                                st.rerun()
+                                try:
+                                    api_post_resume(run["thread_id"], "REJECT", q_notes)
+                                    st.session_state["active_thread_id"] = run["thread_id"]
+                                    st.rerun()
+                                except Exception as exc:
+                                    st.error(str(exc))
         except Exception as exc:
             st.error(f"Failed to fetch pending queue: {exc}")
 
@@ -459,19 +509,19 @@ def main() -> None:
         st.subheader("Audit Trail History")
         status_filter = st.selectbox(
             "Filter by Decision",
-            options=["ALL", "AUTO_APPROVED", "PENDING_REVIEW", "HUMAN_APPROVED", "REJECTED"],
+            options=["ALL", "AUTO_APPROVED", "PENDING_REVIEW", "HUMAN_APPROVED", "REJECTED", "QUEUED"],
             key="history_filter",
         )
         try:
             params = None if status_filter == "ALL" else {"status": status_filter}
-            hist = api_get("/history", params=params).get("runs", [])
+            hist = api_get("/api/v1/audits", params=params).get("runs", [])
             if hist:
                 st.dataframe(hist, width="stretch", hide_index=True)
             else:
                 st.info("No audit runs recorded yet.")
 
-            st.subheader("Mock Purchase Order & 3-Way GRN Ledger")
-            pos = api_get("/pos").get("purchase_orders", [])
+            st.subheader("Purchase Order & 3-Way GRN Ledger")
+            pos = api_get("/api/v1/pos").get("purchase_orders", [])
             if pos:
                 st.dataframe(pos, width="stretch", hide_index=True)
         except Exception as exc:

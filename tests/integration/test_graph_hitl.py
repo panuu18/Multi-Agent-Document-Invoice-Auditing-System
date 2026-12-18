@@ -1,4 +1,4 @@
-"""Integration tests for LangGraph workflow, AsyncSqliteSaver checkpoints, HITL interrupt, and repair retries."""
+"""Integration tests for refactored Hexagonal LangGraph workflow, checkpoints, HITL, and repair retries."""
 
 from __future__ import annotations
 
@@ -8,13 +8,14 @@ import pytest
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
+from invoice_auditor.application.graph.nodes.auditor import AuditorNarrative
+from invoice_auditor.application.graph.nodes.compliance import SemanticPolicyFindings
+from invoice_auditor.application.graph.workflow import build_audit_graph
 from invoice_auditor.config import Settings
-from invoice_auditor.graph.nodes.auditor import AuditorNarrative
-from invoice_auditor.graph.nodes.compliance import SemanticPolicyFindings
-from invoice_auditor.graph.workflow import build_audit_graph
-from invoice_auditor.schemas import InvoiceData, LineItem
-from invoice_auditor.services.database import get_audit_run, init_database
-from invoice_auditor.services.policy_rag import PolicyVectorStore
+from invoice_auditor.domain.models import InvoiceData, LineItem
+from invoice_auditor.infrastructure.db.sqlite_repo import SqliteAuditRepository
+from invoice_auditor.infrastructure.llm.gemini_adapter import GeminiExtractorAdapter
+from invoice_auditor.infrastructure.vector.policy_stores import LocalPolicyVectorStore
 from tests.conftest import SAMPLE_DIR, MockChatLLM, make_mock_raw_msg
 
 
@@ -33,22 +34,26 @@ from tests.conftest import SAMPLE_DIR, MockChatLLM, make_mock_raw_msg
 async def test_all_synthetic_invoices_end_to_end(
     tmp_path: Path,
     isolated_settings: Settings,
-    policy_store: PolicyVectorStore,
+    policy_store: LocalPolicyVectorStore,
     filename: str,
     expected_risk: str,
     expected_trigger: str | None,
     resume_choice: str | None,
     expected_final: str,
 ) -> None:
-    db_path = tmp_path / "case_audit.db"
+    repo = SqliteAuditRepository(tmp_path / "case_audit.db", isolated_settings.default_tenant_id)
+    repo.init_schema(seed_if_empty=True)
     ckpt_path = tmp_path / "case_checkpoints.db"
-    init_database(db_path, seed_if_empty=True)
+    extractor = GeminiExtractorAdapter(
+        model_name=isolated_settings.gemini_model, api_key="", demo_mode=True
+    )
 
     async with AsyncSqliteSaver.from_conn_string(str(ckpt_path)) as saver:
         graph = build_audit_graph(
             settings=isolated_settings,
-            db_path=db_path,
+            repo=repo,
             policy_store=policy_store,
+            extractor=extractor,
             checkpointer=saver,
             demo_mode=True,
         )
@@ -57,17 +62,22 @@ async def test_all_synthetic_invoices_end_to_end(
         pdf_path = SAMPLE_DIR / filename
 
         state = await graph.ainvoke(
-            {"thread_id": thread_id, "filename": filename, "file_path": str(pdf_path)},
+            {
+                "thread_id": thread_id,
+                "tenant_id": isolated_settings.default_tenant_id,
+                "created_by": "user-ap_clerk-test",
+                "filename": filename,
+                "file_path": str(pdf_path),
+            },
             config=config,
         )
         snapshot = await graph.aget_state(config)
-        risk = state["risk_assessment"]["risk_level"]
-        assert risk == expected_risk
+        assert state["risk_assessment"]["risk_level"] == expected_risk
 
         if expected_risk == "HIGH":
             assert snapshot.next == ("human_review_node",)
             assert expected_trigger in state["risk_assessment"]["hard_stop_triggers"]
-            db_pending = get_audit_run(db_path, thread_id)
+            db_pending = repo.get_audit_run(isolated_settings.default_tenant_id, thread_id)
             assert db_pending is not None
             assert db_pending["final_decision"] == "PENDING_REVIEW"
 
@@ -75,7 +85,9 @@ async def test_all_synthetic_invoices_end_to_end(
                 Command(
                     resume={
                         "decision": resume_choice,
-                        "reviewer": "Audit Lead",
+                        "reviewer": "vp@acme.local",
+                        "reviewer_id": "u-vp",
+                        "reviewer_role": "VP_FINANCE",
                         "notes": f"Decision {resume_choice}",
                     }
                 ),
@@ -88,7 +100,7 @@ async def test_all_synthetic_invoices_end_to_end(
             assert not snapshot.next
             assert state["final_decision"] == expected_final
 
-        db_done = get_audit_run(db_path, thread_id)
+        db_done = repo.get_audit_run(isolated_settings.default_tenant_id, thread_id)
         assert db_done is not None
         assert db_done["final_decision"] == expected_final
 
@@ -96,11 +108,11 @@ async def test_all_synthetic_invoices_end_to_end(
 async def test_mock_llm_schema_repair_and_no_node_rerun_on_resume(
     tmp_path: Path,
     isolated_settings: Settings,
-    policy_store: PolicyVectorStore,
+    policy_store: LocalPolicyVectorStore,
 ) -> None:
-    db_path = tmp_path / "repair_audit.db"
+    repo = SqliteAuditRepository(tmp_path / "repair_audit.db", isolated_settings.default_tenant_id)
+    repo.init_schema(seed_if_empty=True)
     ckpt_path = tmp_path / "repair_ckpt.db"
-    init_database(db_path, seed_if_empty=True)
 
     valid_invoice = InvoiceData(
         vendor_name="Vertex Office Supplies LLC",
@@ -119,7 +131,7 @@ async def test_mock_llm_schema_repair_and_no_node_rerun_on_resume(
         ],
         subtotal="400.00",
         tax="32.00",
-        total="499.00",  # Deliberate math mismatch -> HIGH risk HITL
+        total="499.00",
     )
 
     extract_llm = MockChatLLM(
@@ -135,7 +147,7 @@ async def test_mock_llm_schema_repair_and_no_node_rerun_on_resume(
         [
             {
                 "parsed": AuditorNarrative(
-                    suggested_risk_level="LOW",  # Must NOT downgrade deterministic HIGH floor!
+                    suggested_risk_level="LOW",
                     rationale="Math mismatch detected; escalated to HITL.",
                     recommended_action="Require finance manager review.",
                 ),
@@ -144,14 +156,20 @@ async def test_mock_llm_schema_repair_and_no_node_rerun_on_resume(
             }
         ]
     )
+    extractor = GeminiExtractorAdapter(
+        model_name=isolated_settings.gemini_model,
+        api_key="mock-key",
+        demo_mode=False,
+        llm_override=extract_llm,
+    )
 
     async with AsyncSqliteSaver.from_conn_string(str(ckpt_path)) as saver:
         graph = build_audit_graph(
             settings=isolated_settings,
-            db_path=db_path,
+            repo=repo,
             policy_store=policy_store,
+            extractor=extractor,
             checkpointer=saver,
-            extract_llm=extract_llm,
             compliance_llm=compliance_llm,
             auditor_llm=auditor_llm,
             demo_mode=False,
@@ -160,20 +178,28 @@ async def test_mock_llm_schema_repair_and_no_node_rerun_on_resume(
         paused = await graph.ainvoke(
             {
                 "thread_id": "mock-hitl-1",
+                "tenant_id": isolated_settings.default_tenant_id,
+                "created_by": "u-clerk",
                 "filename": "inv_02_math_error.pdf",
                 "file_path": str(SAMPLE_DIR / "inv_02_math_error.pdf"),
             },
             config=cfg,
         )
-        # Extractor ran 2 calls (1 failed parse + 1 repair), auditor could NOT downgrade HIGH
         assert extract_llm.call_count == 2
         assert auditor_llm.call_count == 1
         assert paused["risk_assessment"]["risk_level"] == "HIGH"
         assert paused["token_usage"]["total_tokens"] > 0
 
-        # Resume must NOT re-execute extract/compliance/auditor LLM calls
         resumed = await graph.ainvoke(
-            Command(resume={"decision": "APPROVE", "reviewer": "Controller", "notes": "OK"}),
+            Command(
+                resume={
+                    "decision": "APPROVE",
+                    "reviewer": "ctrl@acme.local",
+                    "reviewer_id": "u-ctrl",
+                    "reviewer_role": "VP_FINANCE",
+                    "notes": "OK",
+                }
+            ),
             config=cfg,
         )
         assert resumed["final_decision"] == "HUMAN_APPROVED"
@@ -185,25 +211,35 @@ async def test_mock_llm_schema_repair_and_no_node_rerun_on_resume(
 async def test_corrupt_pdf_routes_to_hitl_skipping_math_and_compliance(
     tmp_path: Path,
     isolated_settings: Settings,
-    policy_store: PolicyVectorStore,
+    policy_store: LocalPolicyVectorStore,
 ) -> None:
-    db_path = tmp_path / "corrupt_audit.db"
+    repo = SqliteAuditRepository(tmp_path / "corrupt_audit.db", isolated_settings.default_tenant_id)
+    repo.init_schema(seed_if_empty=True)
     ckpt_path = tmp_path / "corrupt_ckpt.db"
-    init_database(db_path, seed_if_empty=True)
     bad_pdf = tmp_path / "broken.pdf"
-    bad_pdf.write_bytes(b"corrupt")
+    bad_pdf.write_bytes(b"%PDF-corrupt")
+    extractor = GeminiExtractorAdapter(
+        model_name=isolated_settings.gemini_model, api_key="", demo_mode=True
+    )
 
     async with AsyncSqliteSaver.from_conn_string(str(ckpt_path)) as saver:
         graph = build_audit_graph(
             settings=isolated_settings,
-            db_path=db_path,
+            repo=repo,
             policy_store=policy_store,
+            extractor=extractor,
             checkpointer=saver,
             demo_mode=True,
         )
         cfg = {"configurable": {"thread_id": "corrupt-1"}}
         res = await graph.ainvoke(
-            {"thread_id": "corrupt-1", "filename": "broken.pdf", "file_path": str(bad_pdf)},
+            {
+                "thread_id": "corrupt-1",
+                "tenant_id": isolated_settings.default_tenant_id,
+                "created_by": "u-clerk",
+                "filename": "broken.pdf",
+                "file_path": str(bad_pdf),
+            },
             config=cfg,
         )
         executed_nodes = [t["node"] for t in res["node_trace"]]

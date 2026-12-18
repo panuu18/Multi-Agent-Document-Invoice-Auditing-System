@@ -13,10 +13,11 @@ from typing import Any
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
+from invoice_auditor.application.graph.workflow import build_audit_graph
 from invoice_auditor.config import get_settings
-from invoice_auditor.graph.workflow import build_audit_graph
-from invoice_auditor.services.database import init_database
-from invoice_auditor.services.policy_rag import PolicyVectorStore
+from invoice_auditor.infrastructure.db.sqlite_repo import SqliteAuditRepository
+from invoice_auditor.infrastructure.llm.gemini_adapter import GeminiExtractorAdapter
+from invoice_auditor.infrastructure.vector.policy_stores import LocalPolicyVectorStore
 
 
 async def run_benchmark(use_live_api: bool = False) -> dict[str, Any]:
@@ -36,10 +37,10 @@ async def run_benchmark(use_live_api: bool = False) -> dict[str, Any]:
     for idx, spec in enumerate(gt_items, 1):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            db_path = tmp_path / "eval_audit.db"
+            repo = SqliteAuditRepository(tmp_path / "eval_audit.db", settings.default_tenant_id)
+            repo.init_schema(seed_if_empty=True)
             ckpt_path = tmp_path / "eval_ckpt.db"
-            init_database(db_path, seed_if_empty=True)
-            store = PolicyVectorStore(
+            store = LocalPolicyVectorStore(
                 policy_pdf_path=settings.resolve_path(settings.policy_pdf_path),
                 index_dir=tmp_path / "idx",
                 api_key=settings.resolved_api_key if use_live_api else "",
@@ -48,12 +49,18 @@ async def run_benchmark(use_live_api: bool = False) -> dict[str, Any]:
                 use_live_embeddings=use_live_api,
             )
             store.ensure_loaded()
+            extractor = GeminiExtractorAdapter(
+                model_name=settings.gemini_model,
+                api_key=settings.resolved_api_key if use_live_api else "",
+                demo_mode=not use_live_api,
+            )
 
             async with AsyncSqliteSaver.from_conn_string(str(ckpt_path)) as saver:
                 graph = build_audit_graph(
                     settings=settings,
-                    db_path=db_path,
+                    repo=repo,
                     policy_store=store,
+                    extractor=extractor,
                     checkpointer=saver,
                     demo_mode=not use_live_api,
                 )
@@ -63,6 +70,8 @@ async def run_benchmark(use_live_api: bool = False) -> dict[str, Any]:
                 out = await graph.ainvoke(
                     {
                         "thread_id": tid,
+                        "tenant_id": settings.default_tenant_id,
+                        "created_by": "eval-clerk",
                         "filename": spec["filename"],
                         "file_path": str(samples_dir / spec["filename"]),
                     },
@@ -74,7 +83,9 @@ async def run_benchmark(use_live_api: bool = False) -> dict[str, Any]:
                         Command(
                             resume={
                                 "decision": "REJECT",
-                                "reviewer": "Eval Harness",
+                                "reviewer": "eval-vp@acme.local",
+                                "reviewer_id": "eval-vp",
+                                "reviewer_role": "VP_FINANCE",
                                 "notes": "Automated eval resolution",
                             }
                         ),

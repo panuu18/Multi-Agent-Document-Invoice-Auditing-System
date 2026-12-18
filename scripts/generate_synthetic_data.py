@@ -20,7 +20,7 @@ from reportlab.platypus import (
 )
 
 from invoice_auditor.config import get_settings
-from invoice_auditor.services.database import init_database
+from invoice_auditor.infrastructure.db.sqlite_repo import SqliteAuditRepository
 
 POLICY_SECTIONS: list[tuple[str, str, str]] = [
     (
@@ -538,7 +538,7 @@ def generate_all(base_dir: Path | None = None) -> dict[str, Any]:
     gt_path = invoices_dir / "ground_truth.json"
     gt_path.write_text(json.dumps(ground_truth, indent=2), encoding="utf-8")
 
-    init_database(db_path, seed_if_empty=True)
+    SqliteAuditRepository(db_path, settings.default_tenant_id).init_schema(seed_if_empty=True)
     return {
         "policy_pdf": str(policy_path),
         "invoices_dir": str(invoices_dir),

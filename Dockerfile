@@ -6,7 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY pyproject.toml requirements.txt README.md ./
+COPY pyproject.toml requirements.txt README.md alembic.ini ./
+COPY alembic ./alembic
 COPY src ./src
 COPY scripts ./scripts
 COPY data/policy ./data/policy
@@ -19,5 +20,4 @@ RUN pip install --upgrade pip && \
 
 EXPOSE 8000 8501
 
-# Default starts FastAPI; override command for Streamlit or use docker-compose.yml
-CMD ["uvicorn", "invoice_auditor.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "invoice_auditor.interfaces.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for isolated SQLite DBs, mock LLMs, and FastAPI app testing."""
+"""Shared pytest fixtures for isolated SQLite repos, mock LLMs, and authenticated API tests."""
 
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from invoice_auditor.config import Settings
-from invoice_auditor.services.database import init_database
-from invoice_auditor.services.policy_rag import PolicyVectorStore
+from invoice_auditor.domain.models import Role
+from invoice_auditor.infrastructure.auth.oidc_jwt import create_dev_token
+from invoice_auditor.infrastructure.db.sqlite_repo import SqliteAuditRepository
+from invoice_auditor.infrastructure.vector.policy_stores import LocalPolicyVectorStore
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DIR = PROJECT_ROOT / "data" / "sample_invoices"
@@ -23,6 +25,12 @@ def isolated_settings(tmp_path: Path) -> Settings:
         project_root=PROJECT_ROOT,
         gemini_api_key="",
         demo_mode=True,
+        storage_backend="sqlite",
+        object_storage_backend="local",
+        queue_backend="inline",
+        auth_mode="dev_local",
+        auth_required=True,
+        enforce_sod=True,
         data_dir=tmp_path / "data",
         policy_pdf_path=POLICY_PDF,
         audit_db_path=tmp_path / "db" / "audit_system.db",
@@ -35,15 +43,18 @@ def isolated_settings(tmp_path: Path) -> Settings:
 
 
 @pytest.fixture
-def seeded_db(tmp_path: Path) -> Path:
-    db_path = tmp_path / "audit_system.db"
-    init_database(db_path, seed_if_empty=True)
-    return db_path
+def seeded_repo(tmp_path: Path, isolated_settings: Settings) -> SqliteAuditRepository:
+    repo = SqliteAuditRepository(
+        db_path=tmp_path / "audit_system.db",
+        default_tenant_id=isolated_settings.default_tenant_id,
+    )
+    repo.init_schema(seed_if_empty=True)
+    return repo
 
 
 @pytest.fixture
-def policy_store(tmp_path: Path) -> PolicyVectorStore:
-    store = PolicyVectorStore(
+def policy_store(tmp_path: Path) -> LocalPolicyVectorStore:
+    store = LocalPolicyVectorStore(
         policy_pdf_path=POLICY_PDF,
         index_dir=tmp_path / "faiss_idx",
         use_live_embeddings=False,
@@ -52,9 +63,24 @@ def policy_store(tmp_path: Path) -> PolicyVectorStore:
     return store
 
 
-class MockStructuredRunner:
-    """Mimics `llm.with_structured_output(schema, include_raw=True)` with deterministic responses."""
+def auth_headers_for(
+    settings: Settings,
+    role: Role,
+    email: str,
+    tenant_id: str | None = None,
+    user_id: str | None = None,
+) -> dict[str, str]:
+    tok = create_dev_token(
+        settings=settings,
+        email=email,
+        role=role,
+        tenant_id=tenant_id or settings.default_tenant_id,
+        user_id=user_id,
+    )
+    return {"Authorization": f"Bearer {tok}"}
 
+
+class MockStructuredRunner:
     def __init__(self, responses: list[dict[str, Any]]) -> None:
         self._responses = list(responses)
         self.calls: list[Any] = []
@@ -67,8 +93,6 @@ class MockStructuredRunner:
 
 
 class MockChatLLM:
-    """Mock ChatGoogleGenerativeAI returning predetermined structured outputs."""
-
     def __init__(self, responses: list[dict[str, Any]]) -> None:
         self._runner = MockStructuredRunner(responses)
 

@@ -1,4 +1,4 @@
-"""Unit tests for Pydantic schemas and PyMuPDF document ingestion."""
+"""Unit tests for Pydantic schemas, minor units, and hardened PyMuPDF parser."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ import pymupdf
 import pytest
 from pydantic import ValidationError
 
-from invoice_auditor.schemas import InvoiceData, LineItem
-from invoice_auditor.services.pdf_parser import (
+from invoice_auditor.domain.models import LineItem, from_minor_units, to_minor_units
+from invoice_auditor.infrastructure.pdf.pymupdf_parser import (
+    inspect_and_render_bytes,
     inspect_and_render_document,
     parse_invoice_from_text_deterministic,
     render_page_png_bytes,
@@ -18,7 +19,7 @@ from invoice_auditor.services.pdf_parser import (
 from tests.conftest import SAMPLE_DIR
 
 
-def test_line_item_decimal_coercion() -> None:
+def test_line_item_decimal_and_minor_units() -> None:
     item = LineItem(
         description="Cloud Seat",
         category="Software/Cloud",
@@ -29,6 +30,9 @@ def test_line_item_decimal_coercion() -> None:
     assert item.quantity == Decimal("2")
     assert item.unit_price == Decimal("1250.50")
     assert item.line_total == Decimal("2501.00")
+    assert to_minor_units("2501.00", "USD") == 250100
+    assert from_minor_units(250100, "USD") == Decimal("2501.00")
+    assert to_minor_units("1000", "JPY") == 1000
 
 
 def test_line_item_invalid_money_raises() -> None:
@@ -57,9 +61,13 @@ def test_multipage_pdf_inspection_and_truncation() -> None:
     assert inv.total == Decimal("2160.00")
 
 
-def test_corrupted_pdf_handled_cleanly(tmp_path: Path) -> None:
+def test_magic_byte_spoofing_and_corrupted_pdf_rejected(tmp_path: Path) -> None:
+    spoofed = inspect_and_render_bytes(b"MZ_FAKE_EXE_BYTES", ext=".pdf")
+    assert spoofed.is_valid is False
+    assert "signature" in (spoofed.error or "").lower()
+
     bad_pdf = tmp_path / "corrupt.pdf"
-    bad_pdf.write_bytes(b"definitely-not-a-valid-pdf")
+    bad_pdf.write_bytes(b"%PDF-1.4\ncorrupted-body")
     parsed = inspect_and_render_document(bad_pdf)
     assert parsed.is_valid is False
     assert parsed.error is not None

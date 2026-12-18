@@ -1,141 +1,79 @@
-# Multi-Agent Document & Invoice Auditing System
+# Multi-Agent Document & Invoice Auditing System (v0.2.0)
 
-A production-oriented, stateful **Multi-Agent Document & Invoice Auditing System** built with **LangGraph 1.x**, **Pydantic v2**, **Gemini Vision & Embeddings**, **PyMuPDF**, **FAISS**, **SQLite (`AsyncSqliteSaver`)**, **FastAPI**, and **Streamlit**.
-
----
-
-## Architecture
-
-Instead of a single monolithic prompt or unreliable LLM math, the audit pipeline separates document extraction, deterministic verification, vector RAG compliance, risk triage, and Human-in-the-Loop (HITL) governance into specialized nodes:
-
-```mermaid
-flowchart TD
-    START([START]) --> EXT["extract_node<br/>PyMuPDF + Gemini Vision Structured Output"]
-    EXT -->|Valid Invoice| MATH["math_check_node<br/>Deterministic Python Decimal Arithmetic"]
-    EXT -->|Corrupt / Encrypted / Invalid| AUD
-    MATH --> COMP["compliance_node<br/>SQLite 3-Way PO/GRN + Duplicate Check + Policy RAG"]
-    COMP --> AUD["auditor_node<br/>Hard-Stop Rules + Risk Triage"]
-    AUD -->|HIGH Risk| HITL["human_review_node<br/>Side-Effect-Free LangGraph interrupt()"]
-    AUD -->|LOW or MEDIUM Risk| FIN["finalize_report_node<br/>JSON Audit Trail + Processed Invoices DB"]
-    HITL -->|Command resume APPROVE or REJECT| FIN
-    FIN --> END([END])
-```
-
-### Key Production Safeguards
-- **Zero LLM Arithmetic:** `math_check_node` uses `decimal.Decimal` for line-item (`qty * unit_price == line_total`) and header (`subtotal + tax + shipping - discount == total`) verification within a `$0.02` rounding tolerance.
-- **Deterministic SQLite Tools + 3-Way Matching:** Duplicate detection keys on both `SHA-256` file hash and `(normalized_vendor, invoice_id)` so identical invoice numbers across *different* vendors do not false-positive. Purchase Order matching validates PO status (`OPEN`/`CLOSED`), fuzzy vendor similarity (`rapidfuzz`), cumulative spend across prior invoices, and Goods Receipt Notes (`goods_receipts`).
-- **Idempotent HITL Checkpointing:** `human_review_node` isolates `interrupt()` as its first statement with zero side effects before it, preventing duplicate DB writes or LLM re-execution when LangGraph replays the node on `Command(resume=...)`. Checkpoints persist in `data/db/checkpoints.db` via `AsyncSqliteSaver`, separate from `data/db/audit_system.db` (WAL mode).
-- **Platform-Resilient Policy RAG:** Uses `PolicyVectorStore` backed by `faiss-cpu` (`IndexFlatIP`) with automatic SHA-256 cache invalidation when `company_procurement_policy.pdf` changes, plus an automatic NumPy exact `FlatIP` cosine fallback if native `_swigfaiss` DLL loading is restricted by Windows Application Control.
+A production-oriented, multi-tenant **Accounts Payable Invoice Auditing System** implementing the Hexagonal Architecture documented in [architecture.md](architecture.md) and [decision.md](decision.md).
 
 ---
 
-## Project Structure
+## Architecture Highlights
+
+- **Hexagonal Layers (`domain/` → `application/` → `infrastructure/` → `interfaces/`):** Pure Python domain rules (`Decimal` arithmetic, deterministic thresholds, hard-stop risk engine, RBAC/ABAC & Separation of Duties) are completely decoupled from FastAPI, LangGraph, SQL, and Gemini SDKs.
+- **Stateful LangGraph HITL Pipeline:** `extract_node` → `math_check_node` → `compliance_node` → `auditor_node` → conditional `human_review_node` (`interrupt()` with zero pre-interrupt side effects) → `finalize_report_node`.
+- **Enterprise AuthN, AuthZ & Separation of Duties:** Bearer JWT (`dev_local` HS256 issuer or `oidc_jwks`), RBAC (`AP_CLERK`, `FINANCE_REVIEWER`, `VP_FINANCE`, `AUDITOR_READONLY`, `ADMIN`), `$10,000` / executive ABAC approval limits, server-enforced `reviewer_id != created_by` (SoD), and `tenant_id` isolation (+ PostgreSQL Row-Level Security).
+- **Concurrency & Upload Security:** Magic-byte signature validation (`%PDF-`, PNG/JPEG/WEBP), decompression pixel caps, minor-unit integer (`BIGINT`) money storage, DB `UNIQUE` duplicate prevention, atomic PO budget locking (`BEGIN IMMEDIATE` in SQLite / `SELECT ... FOR UPDATE` in PostgreSQL), and Transactional Outbox events (`outbox_events`).
+- **Dual Deployment Profiles:**
+  - **Local / Zero-Config Profile:** SQLite (WAL) + `AsyncSqliteSaver` + Local File Storage + FAISS/NumPy FlatIP + Inline Execution + Next.js or Streamlit UI.
+  - **Production Cloud Profile:** PostgreSQL 16 + `pgvector` HNSW + `AsyncPostgresSaver` + Alembic migrations + S3/MinIO + Redis/ARQ async worker + SSE Pub/Sub + Next.js SPA.
+
+---
+
+## Folder Structure
 
 ```text
-├── Dockerfile
-├── docker-compose.yml
-├── pyproject.toml
-├── requirements.txt
-├── .env.example
-├── scripts/
-│   └── generate_synthetic_data.py
-├── data/
-│   ├── policy/company_procurement_policy.pdf
-│   └── sample_invoices/
-│       ├── inv_01_clean.pdf
-│       ├── inv_02_math_error.pdf
-│       ├── inv_03_policy_violation.pdf
-│       ├── inv_04_duplicate_id.pdf
-│       ├── inv_05_unknown_vendor.pdf
-│       ├── inv_06_multipage_clean.pdf
-│       ├── inv_07_po_over_budget.pdf
-│       └── ground_truth.json
+├── architecture.md                       # Complete target architecture specification
+├── decision.md                           # Architectural Decision Records (ADR-001 .. ADR-010)
+├── alembic/                              # PostgreSQL 16 + pgvector + RLS + Outbox migrations
+├── apps/web/                             # Production Next.js 15 TypeScript SPA
+├── .github/workflows/ci.yml              # CI/CD: Ruff, Mypy, Alembic, Pytest, Next.js build
+├── Dockerfile & docker-compose.yml       # Postgres (pgvector), Redis, MinIO, Migrate, API, Worker, Web
+├── scripts/generate_synthetic_data.py    # Policy PDF, 7 synthetic invoices, ground_truth.json, SQLite seed
 ├── src/invoice_auditor/
-│   ├── config.py
-│   ├── schemas.py
-│   ├── graph/
-│   │   ├── state.py
-│   │   ├── workflow.py
-│   │   └── nodes/{extract,math_check,compliance,auditor,human_review,finalize}.py
-│   ├── services/{database,pdf_parser,policy_rag}.py
-│   ├── api/{main,routes}.py
-│   └── ui/app.py
-└── tests/
-    ├── conftest.py
-    ├── unit/{test_schemas_and_pdf,test_math_check,test_rag_and_sqlite}.py
-    ├── integration/{test_graph_hitl,test_api_routes}.py
-    └── eval/{run_eval,test_live_smoke}.py
+│   ├── domain/                           # Pure Python: models, math_verifier, policy_rules, risk_engine, ports
+│   ├── application/                      # LangGraph state/workflow/nodes + AuditService
+│   ├── infrastructure/                   # Postgres/SQLite repos, S3/local storage, pgvector/FAISS, Gemini, JWT, Redis, OTel
+│   ├── interfaces/                       # FastAPI /api/v1 REST+SSE, ARQ worker
+│   └── ui/app.py                         # Developer Streamlit console
+└── tests/                                # Unit, Graph HITL, API AuthZ/SoD, Live Gemini smoke, & Eval benchmark
 ```
 
 ---
 
 ## Quickstart & Run Commands
 
-### 1. Create Environment & Install Dependencies
+### 1. Local Backend + Next.js Production SPA
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-pip install --no-deps -e .
-```
+# Terminal 1 — FastAPI backend (http://127.0.0.1:8000)
+.\.venv\Scripts\python.exe -m uvicorn invoice_auditor.interfaces.api.main:app --host 127.0.0.1 --port 8000
 
-### 2. Configure Environment & Generate Synthetic Data
-```powershell
-Copy-Item .env.example .env
-# Add GEMINI_API_KEY=<your-key> to .env (or set DEMO_MODE=true for offline deterministic mode)
-python scripts/generate_synthetic_data.py
+# Terminal 2 — Next.js SPA (http://127.0.0.1:3000)
+cd apps\web
+npm run build
+npm run start
 ```
+*(Optional alternative developer UI: `.\.venv\Scripts\python.exe -m streamlit run src\invoice_auditor\ui\app.py --server.address 127.0.0.1 --server.port 8501`)*
 
-### 3. Run FastAPI Backend & Streamlit Dashboard
-Start the FastAPI backend (`http://127.0.0.1:8000`):
-```powershell
-uvicorn invoice_auditor.api.main:app --host 127.0.0.1 --port 8000
-```
-*(To run without an API key using the offline deterministic parser + local vector index, set `$env:DEMO_MODE="true"` before launching `uvicorn`.)*
-
-Start the Streamlit frontend (`http://127.0.0.1:8501`) in a second terminal:
-```powershell
-streamlit run src/invoice_auditor/ui/app.py --server.address 127.0.0.1 --server.port 8501
-```
-
-### 4. Docker / Compose
+### 2. Full Production Stack (Docker Compose: Postgres `pgvector`, Redis, MinIO, API, Worker, Next.js)
 ```bash
 docker compose up --build
 ```
 
 ---
 
-## FastAPI Endpoints
-
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Service status, active mode (`live` / `demo`), vector engine, and indexed policy chunk count |
-| `POST` | `/audit` | Upload PDF/image invoice and run synchronously until completion or HITL pause |
-| `POST` | `/audit/stream` | Upload invoice and stream live LangGraph node updates via SSE |
-| `POST` | `/resume/{thread_id}` | Resume a paused `HIGH`-risk thread via `Command(resume=...)` (`APPROVE` / `REJECT`) |
-| `GET` | `/history` | List persisted audit runs (optional `?status=PENDING_REVIEW` filter) |
-| `GET` | `/audits/{thread_id}` | Hydrate full graph state, interrupt payload, and SQLite audit record |
-| `GET` | `/audits/{thread_id}/pages/{page_num}` | Render invoice page PNG preview via PyMuPDF |
-| `GET` | `/pos` | View Purchase Orders, Goods Receipts (GRNs), and cumulative billed totals |
-
----
-
 ## Test Summary & Evaluation Metrics
 
-### Automated Test Suite (`pytest -v -r a`)
+### Automated Verification (`ruff check` + `pytest -v -r a` + `next build`)
 
-| Suite | Scope | Result | Notes |
-| :--- | :--- | :--- | :--- |
-| `tests/unit/test_schemas_and_pdf.py` | Pydantic `Decimal` parsing, multi-page truncation, corrupt & encrypted PDF handling, PNG preview | **6 passed** | Deterministic offline |
-| `tests/unit/test_math_check.py` | `Decimal` precision (`0.10 + 0.20`), line/header mismatches, `$0.02` rounding tolerance, credit memos | **5 passed** | Zero LLM arithmetic |
-| `tests/unit/test_rag_and_sqlite.py` | Cross-page policy chunking (`POL-001`–`POL-012`), SHA-256 cache invalidation, vendor-scoped duplicates, 3-way PO/GRN matching | **4 passed** | Deterministic offline |
-| `tests/integration/test_graph_hitl.py` | All 7 synthetic invoices end-to-end, `AsyncSqliteSaver` HITL pause/resume, mock LLM schema-repair retry, corrupt PDF routing | **9 passed** | Mocked LLM + `DEMO_MODE` |
-| `tests/integration/test_api_routes.py` | `/health`, `/audit`, `/audit/stream` SSE, PNG preview, `/resume`, `409` double-resume guard, `400` bad upload | **1 passed** | ASGI integration |
-| `tests/eval/test_live_smoke.py` | Live Gemini Vision + `gemini-embedding-001` end-to-end smoke test | **1 passed** | Verified against `gemini-3.5-flash-lite` |
-| **Total** | **26 collected tests** | **26 passed, 0 skipped** | Executed via `.venv\Scripts\python.exe -m pytest -v -r a` (`10.49s`) |
+| Suite / Check | Scope | Result |
+| :--- | :--- | :--- |
+| `tests/unit/test_schemas_and_pdf.py` | Pydantic `Decimal` / minor units, multi-page truncation, magic-byte spoofing, encrypted PDF, PNG preview | **6 passed** |
+| `tests/unit/test_math_check.py` | Pure `Decimal` precision, line/header errors, `$0.02` rounding tolerance, credit memos | **5 passed** |
+| `tests/unit/test_rag_and_sqlite.py` | Policy RAG chunking/rebuild, vendor-scoped duplicates, 3-way PO/GRN, atomic PO race lock + outbox, RBAC/ABAC/SoD | **5 passed** |
+| `tests/integration/test_graph_hitl.py` | All 7 synthetic invoices end-to-end, `AsyncSqliteSaver` HITL pause/resume, schema-repair retry, corrupt PDF path | **9 passed** |
+| `tests/integration/test_api_routes.py` | `/api/v1` AuthN (`401`), RBAC & SoD (`403`), SSE streaming, PNG preview, `409` double-resume, `400` spoofed PDF | **1 passed** |
+| `tests/eval/test_live_smoke.py` | Live Gemini Vision (`gemini-3.5-flash-lite`) + `gemini-embedding-001` end-to-end smoke test | **1 passed** |
+| **Total Python Suite** | **27 collected tests** (`pytest -v -r a`) | **27 passed, 0 skipped** |
+| **Lint & Frontend Build** | `ruff check src tests scripts` + `tsc --noEmit` + `next build` | **Passed (0 errors)** |
 
 ### Synthetic Evaluation Benchmark (`python tests/eval/run_eval.py`)
-Measured across all 7 synthetic invoices (`data/sample_invoices/ground_truth.json`) in **both** live Gemini (`gemini-3.5-flash-lite` + `gemini-embedding-001`) and offline deterministic demo modes:
 
 | Metric | Live Gemini (`gemini-3.5-flash-lite`) | Offline Deterministic Demo |
 | :--- | :--- | :--- |
@@ -143,5 +81,5 @@ Measured across all 7 synthetic invoices (`data/sample_invoices/ground_truth.jso
 | Extraction Field Accuracy | `100.0%` | `100.0%` |
 | Clean-Invoice False Positive Rate | `0.0%` | `0.0%` |
 | High-Risk Recall | `100.0%` | `100.0%` |
-| Average End-to-End Latency | `6,612.21 ms` | `172.09 ms` |
-| P95 Latency | `10,132.31 ms` | `252.67 ms` |
+| Average End-to-End Latency | `11,401.39 ms` | `172.09 ms` |
+| P95 Latency | `20,689.39 ms` | `252.67 ms` |

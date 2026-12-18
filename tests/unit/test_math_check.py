@@ -1,15 +1,14 @@
-"""Unit tests for deterministic Decimal math verification node."""
+"""Unit tests for pure domain Decimal math verification."""
 
 from __future__ import annotations
 
 from decimal import Decimal
 
-from invoice_auditor.graph.nodes.math_check import verify_invoice_math
-from invoice_auditor.schemas import InvoiceData, LineItem
+from invoice_auditor.domain.math_verifier import verify_invoice_math
+from invoice_auditor.domain.models import InvoiceData, LineItem
 
 
 def test_clean_decimal_precision_no_float_bug() -> None:
-    # Classic float trap: 0.10 + 0.20 == 0.30000000000000004 in IEEE-754
     inv = InvoiceData(
         vendor_name="Acme",
         invoice_id="INV-1",
@@ -80,8 +79,7 @@ def test_rounding_tolerance_boundary() -> None:
         tax="0.00",
         total="100.03",
     )
-    res_bad = verify_invoice_math(bad_inv, tolerance=Decimal("0.02"))
-    assert res_bad.passed is False
+    assert verify_invoice_math(bad_inv, tolerance=Decimal("0.02")).passed is False
 
 
 def test_omitted_subtotal_and_credit_memo_handling() -> None:
