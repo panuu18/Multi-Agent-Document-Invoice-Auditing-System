@@ -32,4 +32,4 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: http://127.0.0.1:3000,http://localhost:3000
+        value: https://invoice-auditor-web.vercel.app,https://invoice-auditor-l5iigkz1w-pranav-316f.vercel.app,http://127.0.0.1:3000,http://localhost:3000

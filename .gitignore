@@ -28,3 +28,5 @@ Thumbs.db
 apps/web/node_modules/
 apps/web/.next/
 apps/web/out/
+.vercel/
+apps/web/.vercel/
