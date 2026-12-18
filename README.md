@@ -56,6 +56,10 @@ npm run start
 docker compose up --build
 ```
 
+### 3. Split Cloud Deployment (Option A: Render + Vercel)
+1. **Backend API (`render.yaml` / `Dockerfile`) on Render:** Connect the GitHub repo as a **Render Blueprint** (reads [render.yaml](render.yaml)), set `GEMINI_API_KEY`, and note the live `https://<service>.onrender.com` URL (health check: `/health/ready`).
+2. **Frontend (`apps/web`) on Vercel:** Import `apps/web`, set `NEXT_PUBLIC_API_BASE_URL=https://<service>.onrender.com` before building, deploy, then add the live `https://<app>.vercel.app` URL to `CORS_ORIGINS` on Render.
+
 ---
 
 ## Test Summary & Evaluation Metrics
@@ -83,3 +87,16 @@ docker compose up --build
 | High-Risk Recall | `100.0%` | `100.0%` |
 | Average End-to-End Latency | `11,401.39 ms` | `172.09 ms` |
 | P95 Latency | `20,689.39 ms` | `252.67 ms` |
+
+### Unseen Holdout Benchmark (`python tests/eval/run_holdout_eval.py`)
+
+Evaluated across 8 unseen holdout documents in an independent layout (scanned image-only PDF, semantic disguised alcohol, rounding/shipping/discount tolerance, line-item math error, EUR + closed PO, direct `.png` upload, hidden prompt injection, and non-invoice rejection):
+
+| Metric | Live Gemini (`gemini-3.5-flash-lite` + `gemini-embedding-001`) |
+| :--- | :--- |
+| Unseen Holdout Documents | `8` |
+| Field Extraction Accuracy | `100.0%` |
+| Overall Risk Accuracy | `100.0%` (`8/8`) |
+| High-Risk Precision / Recall | `100.0%` / `100.0%` |
+| Clean-Invoice False Positive Rate | `0.0%` (`0/3`) |
+| Average / P95 Latency | `13,391.93 ms` / `16,391.93 ms` |
