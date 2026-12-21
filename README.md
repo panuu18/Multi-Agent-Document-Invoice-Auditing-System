@@ -1,10 +1,28 @@
 # Multi-Agent Document & Invoice Auditing System (v0.2.0)
 
-A production-oriented, multi-tenant **Accounts Payable Invoice Auditing System** implementing the Hexagonal Architecture documented in [architecture.md](architecture.md) and [decision.md](decision.md).
+**[Open the InvoiceGuard live demo](https://invoice-auditor-web.vercel.app/)**
+
+InvoiceGuard helps accounts payable teams check invoice totals, match purchases to orders and receipts, and flag policy violations for human review.
+
+## Try a sample audit
+
+On the **Audit desk**, select **Incorrect total** under **Sample invoices** to run an audit. Open the calculation details to see where the numbers differ. Use the built-in samples in the public demo and keep confidential invoices private.
+
+![Audit desk with invoice upload, sample scenarios and counts for seven audits](docs/screenshots/audit-desk.png)
+
+## Review flagged invoices
+
+Select **Needs review** on the dashboard to open a filtered **Audit history**. Choose **Review & Decide** to inspect the invoice and its checks. Only an authorized reviewer who did not submit the invoice can approve it.
+
+![Audit history showing two automatically approved invoices and five awaiting review](docs/screenshots/audit-history.png)
+
+Both screenshots use the [seven synthetic invoices](data/sample_invoices/ground_truth.json). The live demo may show different results.
 
 ---
 
 ## Architecture Highlights
+
+See the [system architecture](architecture.md) and [design decisions](decision.md) for implementation details.
 
 - **Hexagonal Layers (`domain/` → `application/` → `infrastructure/` → `interfaces/`):** Pure Python domain rules (`Decimal` arithmetic, deterministic thresholds, hard-stop risk engine, RBAC/ABAC & Separation of Duties) are completely decoupled from FastAPI, LangGraph, SQL, and Gemini SDKs.
 - **Stateful LangGraph HITL Pipeline:** `extract_node` → `math_check_node` → `compliance_node` → `auditor_node` → conditional `human_review_node` (`interrupt()` with zero pre-interrupt side effects) → `finalize_report_node`.
