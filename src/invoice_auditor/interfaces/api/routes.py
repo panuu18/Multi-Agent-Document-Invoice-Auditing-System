@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -30,7 +30,7 @@ _REVIEW_ROLES = (Role.FINANCE_REVIEWER, Role.VP_FINANCE)
 
 
 def _svc(request: Request) -> AuditService:
-    return request.app.state.audit_service
+    return cast(AuditService, request.app.state.audit_service)
 
 
 @router.get("/health/live")

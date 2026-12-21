@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Literal
 
 from langgraph.types import interrupt
 
@@ -38,7 +38,9 @@ async def human_review_node(state: AuditState) -> dict[str, Any]:
         decision = HumanDecision.model_validate(resume_payload)
     else:
         raw_choice = str(resume_payload).strip().upper()
-        normalized = "APPROVE" if raw_choice in {"APPROVE", "APPROVED", "YES"} else "REJECT"
+        normalized: Literal["APPROVE", "REJECT"] = (
+            "APPROVE" if raw_choice in {"APPROVE", "APPROVED", "YES"} else "REJECT"
+        )
         decision = HumanDecision(
             decision=normalized,
             reviewer="Finance Reviewer",

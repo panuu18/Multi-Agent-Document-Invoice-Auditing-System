@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import streamlit as st
@@ -81,14 +81,14 @@ def api_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     with _make_client(timeout=30.0) as client:
         resp = client.get(f"{API_BASE_URL}{path}", params=params, headers=_auth_headers())
         resp.raise_for_status()
-        return resp.json()
+        return cast(dict[str, Any], resp.json())
 
 
 def api_get_bytes(path: str) -> bytes:
     with _make_client(timeout=30.0) as client:
         resp = client.get(f"{API_BASE_URL}{path}", headers=_auth_headers())
         resp.raise_for_status()
-        return resp.content
+        return bytes(resp.content)
 
 
 def api_post_resume(thread_id: str, decision: str, notes: str) -> dict[str, Any]:
@@ -101,7 +101,7 @@ def api_post_resume(thread_id: str, decision: str, notes: str) -> dict[str, Any]
         if resp.status_code >= 400:
             detail = resp.json().get("detail", resp.text) if "json" in resp.headers.get("content-type", "") else resp.text
             raise RuntimeError(f"HTTP {resp.status_code}: {detail}")
-        return resp.json()
+        return cast(dict[str, Any], resp.json())
 
 
 def stream_audit_upload(filename: str, file_bytes: bytes, content_type: str) -> dict[str, Any] | None:

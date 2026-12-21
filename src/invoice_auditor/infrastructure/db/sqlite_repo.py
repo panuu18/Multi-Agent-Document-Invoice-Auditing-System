@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Literal
 
 from rapidfuzz import fuzz
 
@@ -526,7 +526,9 @@ class SqliteAuditRepository:
                     findings=findings,
                 )
 
-            status = "MATCHED" if po_vendor_sim >= 90.0 else "PARTIAL_VENDOR_MATCH"
+            status: Literal["MATCHED", "PARTIAL_VENDOR_MATCH"] = (
+                "MATCHED" if po_vendor_sim >= 90.0 else "PARTIAL_VENDOR_MATCH"
+            )
             findings.append(
                 f"3-way match passed for PO '{clean_po}' (cumulative ${cumulative:.2f} / "
                 f"PO ${po_approved_amt:.2f}, GRN ${grn_total if grn_total is not None else 'N/A'})."

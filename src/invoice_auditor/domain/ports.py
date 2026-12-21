@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from decimal import Decimal
 from typing import Any, Protocol, runtime_checkable
@@ -128,3 +129,5 @@ class EventBusPort(Protocol):
     """Pub/Sub contract relaying live LangGraph node updates to SSE subscribers."""
 
     async def publish(self, thread_id: str, event: dict[str, Any]) -> None: ...
+
+    def subscribe(self, thread_id: str) -> AsyncIterator[dict[str, Any]]: ...

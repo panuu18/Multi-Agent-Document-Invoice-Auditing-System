@@ -193,7 +193,7 @@ def render_page_png_from_bytes(
         safe_idx = max(0, min(page_index, doc.page_count - 1))
         scale = dpi / 72.0
         pix = doc[safe_idx].get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
-        return pix.tobytes("png")
+        return bytes(pix.tobytes("png"))
 
 
 def render_page_png_bytes(file_path: Path, page_index: int = 0, dpi: int = 160) -> bytes:

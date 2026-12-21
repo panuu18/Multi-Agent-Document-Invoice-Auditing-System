@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 import jwt
 from fastapi import Depends, HTTPException, Request
@@ -58,7 +58,7 @@ def create_dev_token(
         "iss": "invoice-auditor-dev",
         "aud": settings.oidc_audience,
     }
-    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return cast(str, jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm))
 
 
 def decode_token(token: str, settings: Settings) -> UserClaims:

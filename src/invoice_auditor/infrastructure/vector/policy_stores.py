@@ -81,7 +81,7 @@ class LocalHashEmbeddings:
         norm = float(np.linalg.norm(vec))
         if norm > 0:
             vec /= norm
-        return vec.tolist()
+        return [float(x) for x in vec.tolist()]
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return [self._embed_one(t) for t in texts]
