@@ -146,7 +146,7 @@ class GeminiExtractorAdapter:
         if not self.breaker.allow_request():
             raise RuntimeError("Gemini API circuit breaker is open; routing to manual review.")
 
-        content_parts: list[dict[str, Any]] = []
+        content_parts: list[str | dict[Any, Any]] = []
         text_hint = (
             f"PyMuPDF text layer ({pages_rendered}/{page_count} pages):\n{extracted_text[:12000]}"
             if extracted_text

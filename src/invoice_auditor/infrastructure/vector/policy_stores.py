@@ -8,19 +8,22 @@ import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pymupdf
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from pydantic import SecretStr
 
 from invoice_auditor.infrastructure.pdf.pymupdf_parser import compute_file_sha256
 
 logger = logging.getLogger(__name__)
 
+_faiss: Any = None
 try:
-    import faiss as _faiss  # type: ignore
+    import faiss as _faiss_mod  # type: ignore
 
+    _faiss = _faiss_mod
     _FAISS_AVAILABLE = True
 except Exception as exc:  # pragma: no cover
     _faiss = None
@@ -55,7 +58,7 @@ class _NumpyFlatIPIndex:
 def _l2_normalize(arr: np.ndarray) -> np.ndarray:
     norms = np.linalg.norm(arr, axis=1, keepdims=True)
     norms = np.where(norms == 0, 1.0, norms)
-    return (arr / norms).astype(np.float32)
+    return cast(np.ndarray, (arr / norms).astype(np.float32))
 
 
 class LocalHashEmbeddings:
@@ -174,7 +177,7 @@ class LocalPolicyVectorStore:
         if self.use_live_embeddings:
             self.embedder: Any = GoogleGenerativeAIEmbeddings(
                 model=embedding_model,
-                google_api_key=api_key,
+                api_key=SecretStr(api_key),
                 output_dimensionality=embedding_dim,
             )
         else:
@@ -302,7 +305,7 @@ class PgVectorPolicyStore:
         if self.use_live_embeddings:
             self.embedder: Any = GoogleGenerativeAIEmbeddings(
                 model=embedding_model,
-                google_api_key=api_key,
+                api_key=SecretStr(api_key),
                 output_dimensionality=embedding_dim,
             )
         else:
