@@ -30,3 +30,4 @@ apps/web/.next/
 apps/web/out/
 .vercel/
 apps/web/.vercel/
+*.tsbuildinfo
