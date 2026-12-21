@@ -27,6 +27,30 @@ import {
 
 type MainTab = "desk" | "history" | "pos";
 
+const paths = {
+  "desk": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  "history": "M3 11a9 9 0 1 1 2 7 M3 5v6h6 M12 7v5l3 2",
+  "pos": "M9 5H5v16h14V5h-4 M9 3h6v4H9z M9 12h6 M9 16h4",
+  "file": "M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h4",
+  "clock": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 7v5l3 2",
+  "check": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M8 12l3 3 5-6",
+  "reject": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M9 9l6 6 M15 9l-6 6",
+  "arrow": "M9 6l6 6-6 6",
+  "down": "M6 9l6 6 6-6",
+  "upload": "M12 16V3 M6 9l6-6 6 6 M4 15v5h16v-5",
+  "shield": "M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 12l3 3 5-6"
+};
+
+function Icon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+const tabs = { desk: "Audit desk", history: "Audit history", pos: "Purchase orders" };
+
 export default function InvoiceAuditorPage() {
   const [role, setRole] = useState<Role>("AP_CLERK");
   const [email, setEmail] = useState<string>("clerk@acme.local");
@@ -35,6 +59,7 @@ export default function InvoiceAuditorPage() {
   const [connState, setConnState] = useState<"connecting" | "online" | "error">("connecting");
   const [authError, setAuthError] = useState<string>("");
 
+  const [showAll, setShowAll] = useState(false);
   const [mainTab, setMainTab] = useState<MainTab>("desk");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -74,6 +99,7 @@ export default function InvoiceAuditorPage() {
 
   const refreshSession = useCallback(async (nextRole: Role, nextEmail: string) => {
     setConnState("connecting");
+    setToken("");
     setAuthError("");
     try {
       const [h, jwt] = await Promise.all([
@@ -132,6 +158,7 @@ export default function InvoiceAuditorPage() {
 
   async function runAuditWithFile(fileToAudit: File) {
     if (!token) return;
+    setDetail(null);
     setSelectedFile(fileToAudit);
     setMainTab("desk");
     setBusy(true);
@@ -155,6 +182,7 @@ export default function InvoiceAuditorPage() {
 
   async function handleSampleRun(sampleFilename: string) {
     if (busy || !token) return;
+    setBusy(true);
     setActionError("");
     try {
       const resp = await fetch(`/samples/${encodeURIComponent(sampleFilename)}`);
@@ -164,6 +192,8 @@ export default function InvoiceAuditorPage() {
       await runAuditWithFile(sampleFile);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Sample load failed");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -218,7 +248,9 @@ export default function InvoiceAuditorPage() {
   const filteredHistory = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return history.filter((r) => {
-      if (statusFilter !== "ALL" && r.final_decision !== statusFilter) return false;
+      if (statusFilter === "APPROVED") {
+        if (r.final_decision !== "AUTO_APPROVED" && r.final_decision !== "HUMAN_APPROVED") return false;
+      } else if (statusFilter !== "ALL" && r.final_decision !== statusFilter) return false;
       if (!q) return true;
       return (
         r.filename.toLowerCase().includes(q) ||
@@ -230,299 +262,144 @@ export default function InvoiceAuditorPage() {
     });
   }, [history, statusFilter, searchQuery]);
 
+  const metrics = [
+    ["Total audits", kpis.total, "ALL", "file"],
+    ["Needs review", kpis.pending, "PENDING_REVIEW", "clock"],
+    ["Approved", kpis.approved, "APPROVED", "check"],
+    ["Rejected", kpis.rejected, "REJECTED", "reject"],
+  ] as const;
+
+  function chooseFile(file?: File) {
+    if (!file || busy || !activeRoleMeta.canUpload) return;
+    const valid = /\.(pdf|png|jpe?g|webp)$/i.test(file.name) && file.size <= 20 * 1024 * 1024;
+    setSelectedFile(valid ? file : null);
+    setActionError(valid ? "" : "Choose a PDF, PNG, JPG or WebP file up to 20 MB.");
+  }
+
   return (
-    <main className="container">
-      {/* Top Application Header */}
-      <header className="card" style={{ marginBottom: "1.15rem" }}>
-        <div className="topbar">
-          <div className="brand-row">
-            <div className="brand-icon" aria-hidden="true">
-              IG
-            </div>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
-                <h1 style={{ margin: 0, fontSize: "1.35rem", letterSpacing: "-0.01em" }}>
-                  InvoiceGuard AI — Multi-Agent AP Auditing
-                </h1>
-                <span className="status-pill">
-                  <span
-                    className={`status-dot ${
-                      connState === "online"
-                        ? "dot-ok"
-                        : connState === "connecting"
-                          ? "dot-warn"
-                          : "dot-err"
-                    }`}
-                  />
-                  {connState === "online" && health
-                    ? `${health.mode === "live" ? "Live Gemini Vision" : "Demo Mode"} · ${health.index_engine.toUpperCase()} (${health.policy_chunks} rules)`
-                    : connState === "connecting"
-                      ? "Connecting to Audit API..."
-                      : "API Unreachable"}
-                </span>
-              </div>
-              <p style={{ margin: "0.28rem 0 0", color: "var(--muted)", fontSize: "0.86rem" }}>
-                Automated Vision extraction, deterministic Python math, 3-way PO/GRN matching, Policy
-                RAG, and Human-in-the-Loop governance.
-              </p>
-            </div>
-          </div>
-
-          {/* Role Switcher with Plain-English Explanation */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.35rem" }}>
-            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-              <label htmlFor="role-select" style={{ fontSize: "0.78rem", color: "var(--muted)", fontWeight: 600 }}>
-                Role:
-              </label>
-              <select
-                id="role-select"
-                aria-label="Active Governance Role"
-                value={role}
-                onChange={(e) => handleRoleChange(e.target.value as Role)}
-              >
-                {ROLE_CATALOG.map((r) => (
-                  <option key={r.value} value={r.value}>
-                    {r.label} ({r.value})
-                  </option>
-                ))}
-              </select>
-              <input
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onBlur={() => void refreshSession(role, email)}
-                aria-label="Actor Email"
-                style={{ width: "175px" }}
-              />
-            </div>
-            <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-              <strong style={{ color: "#93c5fd" }}>{activeRoleMeta.limitLabel}</strong> — {activeRoleMeta.summary}
-            </div>
-          </div>
-        </div>
-
-        {authError && (
-          <div
-            className="alert alert-err"
-            style={{
-              marginTop: "0.85rem",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "0.75rem",
-              flexWrap: "wrap",
-            }}
-          >
-            <span>{authError}</span>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void refreshSession(role, email)}
-            >
-              Retry Connection
-            </button>
-          </div>
-        )}
-      </header>
-
-      {/* Executive KPI Strip */}
-      <section className="kpi-grid" aria-label="Audit Summary Metrics">
-        <div
-          className="kpi-card clickable"
-          onClick={() => {
-            setStatusFilter("ALL");
-            setMainTab("history");
-          }}
-        >
-          <span className="kpi-label">Total Audited</span>
-          <span className="kpi-value">{kpis.total}</span>
-          <span className="kpi-hint">All processed documents</span>
-        </div>
-        <div
-          className="kpi-card clickable"
-          onClick={() => {
-            setStatusFilter("PENDING_REVIEW");
-            setMainTab("history");
-          }}
-          style={kpis.pending > 0 ? { borderColor: "rgba(245, 158, 11, 0.45)" } : undefined}
-        >
-          <span className="kpi-label">Needs Human Review</span>
-          <span className="kpi-value" style={{ color: kpis.pending > 0 ? "#fcd34d" : undefined }}>
-            {kpis.pending}
-          </span>
-          <span className="kpi-hint">Paused HIGH-risk exceptions</span>
-        </div>
-        <div
-          className="kpi-card clickable"
-          onClick={() => {
-            setStatusFilter("AUTO_APPROVED");
-            setMainTab("history");
-          }}
-        >
-          <span className="kpi-label">Approved for Payment</span>
-          <span className="kpi-value" style={{ color: "#6ee7b7" }}>
-            {kpis.approved}
-          </span>
-          <span className="kpi-hint">Auto + Finance approved</span>
-        </div>
-        <div
-          className="kpi-card clickable"
-          onClick={() => {
-            setStatusFilter("REJECTED");
-            setMainTab("history");
-          }}
-        >
-          <span className="kpi-label">Rejected / Blocked</span>
-          <span className="kpi-value" style={{ color: kpis.rejected > 0 ? "#fca5a5" : undefined }}>
-            {kpis.rejected}
-          </span>
-          <span className="kpi-hint">Held by reviewer decision</span>
-        </div>
-      </section>
-
-      {/* Main Navigation Tabs */}
-      <nav className="nav-tabs" aria-label="Primary Workspace Sections">
-        <button
-          type="button"
-          className={`nav-tab ${mainTab === "desk" ? "active" : ""}`}
-          onClick={() => setMainTab("desk")}
-        >
-          Audit Desk
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${mainTab === "history" ? "active" : ""}`}
-          onClick={() => setMainTab("history")}
-        >
-          Review Queue &amp; Ledger ({history.length})
-          {kpis.pending > 0 && (
-            <span className="badge badge-PENDING_REVIEW">{kpis.pending} Pending</span>
-          )}
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${mainTab === "pos" ? "active" : ""}`}
-          onClick={() => setMainTab("pos")}
-        >
-          Approved POs &amp; Policy Rules ({purchaseOrders.length})
-        </button>
-      </nav>
-
-      {/* Tab 1: Audit Desk */}
-      {mainTab === "desk" && (
-        <>
-          <section className="card" style={{ marginBottom: "1.25rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.85rem" }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: "1.08rem" }}>
-                  1. Submit Invoice or Test a Sample Document
-                </h2>
-                <p style={{ margin: "0.2rem 0 0", fontSize: "0.84rem", color: "var(--muted)" }}>
-                  Upload any PDF or image invoice (up to 20 MB), or launch a sample scenario below to watch
-                  each agent evaluate it live.
-                </p>
-              </div>
-              {!activeRoleMeta.canUpload && (
-                <span className="badge badge-WARN">Read-Only Role Cannot Upload</span>
-              )}
-            </div>
-
-            <div
-              className={`dropzone ${isDragging ? "dragging" : ""}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragging(false);
-                const dropped = e.dataTransfer.files?.[0];
-                if (dropped) setSelectedFile(dropped);
-              }}
-            >
-              <div style={{ display: "flex", gap: "0.85rem", alignItems: "center", flexWrap: "wrap" }}>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                  style={{ display: "none" }}
-                />
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={!activeRoleMeta.canUpload || busy}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Choose PDF / Image
-                </button>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>
-                    {selectedFile ? selectedFile.name : "Drag & drop an invoice PDF, PNG, JPG, or WEBP here"}
-                  </div>
-                  <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-                    {selectedFile
-                      ? `${(selectedFile.size / 1024).toFixed(1)} KB ready to audit`
-                      : "Verified via magic-byte header inspection (blocks spoofed executables)"}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={!selectedFile || !token || busy || !activeRoleMeta.canUpload}
-                onClick={() => selectedFile && void runAuditWithFile(selectedFile)}
-              >
-                {busy ? "Running 4-Agent Audit..." : "Run Multi-Agent Audit"}
+    <main>
+      <header>
+        <div className="container topbar">
+          <div className="brand"><Icon name="shield" />InvoiceGuard</div>
+          <nav aria-label="Main">
+            {(Object.keys(tabs) as MainTab[]).map(key => (
+              <button key={key} aria-current={mainTab === key ? "page" : undefined} onClick={() => setMainTab(key)}>
+                <Icon name={key} />{tabs[key]}
               </button>
+            ))}
+          </nav>
+          <details className="account">
+            <summary><span className="avatar">{role === "AP_CLERK" ? "AP" : activeRoleMeta.label.split(" ").map(word => word[0]).join("")}</span>{activeRoleMeta.label}<Icon name="down" /></summary>
+            <div className="card">
+              <label>Role
+                <select value={role} disabled={busy || connState === "connecting"} onChange={e => handleRoleChange(e.target.value as Role)}>
+                  {ROLE_CATALOG.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                </select>
+              </label>
+              <label>Email
+                <input type="email" value={email} disabled={busy} onChange={e => setEmail(e.target.value)} onBlur={() => void refreshSession(role, email)} />
+              </label>
+              <strong>{activeRoleMeta.limitLabel}</strong>
+              <p>{activeRoleMeta.summary}</p>
             </div>
+          </details>
+        </div>
+      </header>
+      <div className="container content">
+        <div className="heading">
+          <h1>{tabs[mainTab]}</h1>
+          <div className="connection" role="status" title={authError}>
+            <i className={connState} />
+            {connState === "online" ? (health?.mode === "live" ? "Connected" : health ? "Demo mode" : "Online") :
+              connState === "connecting" ? "Connecting…" : <>Service offline <button onClick={() => void refreshSession(role, email)}>Retry</button></>}
+          </div>
+        </div>
+        {mainTab === "desk" && (
+          <>
+            <section className="metrics" aria-label="Audit totals">
+              {metrics.map(([label, count, filter, icon]) => (
+                <button className="card metric" key={filter} onClick={() => {
+                  setStatusFilter(filter);
+                  setSearchQuery("");
+                  setMainTab("history");
+                }}>
+                  <span>{label}</span>
+                  <strong>{connState === "online" ? count : "—"}</strong>
+                  <span className={"tile " + icon}><Icon name={icon} /></span>
+                </button>
+              ))}
+            </section>
 
-            {/* One-Click Sample Invoices */}
-            <div style={{ marginTop: "0.9rem" }}>
-              <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                One-Click Test Scenarios (Runs Live Pipeline)
-              </div>
-              <div className="sample-grid">
-                {SAMPLE_INVOICES.map((s) => (
-                  <button
-                    key={s.filename}
-                    type="button"
-                    className="sample-chip"
-                    title={s.hint}
-                    disabled={!token || busy || !activeRoleMeta.canUpload}
-                    onClick={() => void handleSampleRun(s.filename)}
-                  >
-                    <span
-                      className={`badge badge-${s.expectedBadge}`}
-                      style={{ padding: "0.1rem 0.42rem", fontSize: "0.66rem" }}
-                    >
-                      {s.expectedBadge}
-                    </span>
-                    <span>{s.label}</span>
+            {!detail && !busy && (
+              <div className="intake">
+                <section className="card upload">
+                  <h2>Upload invoice</h2>
+                  <p>{activeRoleMeta.canUpload ? "Check totals, purchase orders and policy compliance." : "Your role is read-only. Switch roles to upload an invoice."}</p>
+                  <div className={isDragging ? "dropzone dragging" : "dropzone"}
+                    onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+                    onDragLeave={() => setIsDragging(false)}
+                    onDrop={e => { e.preventDefault(); setIsDragging(false); chooseFile(e.dataTransfer.files[0]); }}>
+                    <input hidden type="file" ref={fileInputRef} accept=".pdf,.png,.jpg,.jpeg,.webp"
+                      onChange={e => { chooseFile(e.target.files?.[0]); e.target.value = ""; }} />
+                    <svg className="art" viewBox="0 0 148 96" aria-hidden="true">
+                      <g fill="#e4dfff" stroke="#b6a8fa" strokeWidth="1.5">
+                        <rect x="35" y="19" width="50" height="61" rx="6" transform="rotate(-17 60 50)" />
+                        <rect x="64" y="19" width="50" height="61" rx="6" transform="rotate(17 89 50)" />
+                      </g>
+                      <g stroke="#8268ef" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+                        <path fill="white" d="M52 76V14q0-5 5-5h30l15 15v52q0 5-5 5H57q-5 0-5-5Z"/>
+                        <path fill="#e4dfff" d="M87 9v15h15"/>
+                        <path stroke="#b6a8fa" strokeWidth="3" d="M63 32h21M63 41h28M63 50h13"/>
+                        <path d="M22 21h8m-4-4v8m95 39h8m-4-4v8M117 7v10m-5-5h10"/>
+                      </g>
+                      <circle cx="91" cy="73" r="20" fill="#6846e8" stroke="white" strokeWidth="3"/>
+                      <path d="M91 81V65m-7 7 7-7 7 7" stroke="white" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>
+                    <strong>{selectedFile ? selectedFile.name : "Drag and drop your invoice here"}</strong>
+                    <small>{selectedFile ? (selectedFile.size / 1024).toFixed(1) + " KB" : "PDF, PNG, JPG or WebP · Up to 20 MB"}</small>
+                    <div className="actions">
+                      <button className={selectedFile ? "btn" : "btn btn-primary"} disabled={!activeRoleMeta.canUpload} onClick={() => fileInputRef.current?.click()}>
+                        {!selectedFile && <Icon name="upload" />}{selectedFile ? "Change file" : "Browse files"}
+                      </button>
+                      {selectedFile && <button className="btn btn-primary" disabled={!token || !activeRoleMeta.canUpload} onClick={() => void runAuditWithFile(selectedFile)}>Run audit</button>}
+                    </div>
+                  </div>
+                </section>
+                <section className="card samples">
+                  <h2>Sample invoices</h2>
+                  <p>Choose a sample to run an audit.</p>
+                  {SAMPLE_INVOICES.slice(0, showAll ? undefined : 4).map((s, i) => (
+                    <button className="sample" key={s.filename} title={s.hint} disabled={!token || !activeRoleMeta.canUpload}
+                      onClick={() => void handleSampleRun(s.filename)}>
+                      <span className="tile"><Icon name="file" /></span>
+                      {["Clean invoice", "Incorrect total", "Policy violation", "Duplicate invoice", "Unknown vendor", "Two-page invoice", "Over-budget order"][i]}
+                      <Icon name="arrow" />
+                    </button>
+                  ))}
+                  <button className="expand" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                    {showAll ? "Show fewer" : "View all " + SAMPLE_INVOICES.length + " samples"} <Icon name="down" />
                   </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Live Multi-Agent Pipeline Tracker */}
-            <div style={{ marginTop: "1rem" }}>
-              <WorkflowBanner
-                events={events}
-                busy={busy}
-                detailStatus={detail?.status}
-                detailTraces={detail?.state?.node_trace}
-              />
-            </div>
-
-            {actionError && !detail && (
-              <div className="alert alert-err" style={{ marginTop: "0.85rem" }}>
-                {actionError}
+                </section>
               </div>
             )}
-          </section>
+            {(busy || detail) && (
+              <section className="card progress">
+                <div className="heading">
+                  <h2>{busy ? "Processing invoice…" : "Audit results"}</h2>
+                  <button className="btn btn-primary" disabled={busy} onClick={() => {
+                    setDetail(null);
+                    setSelectedFile(null);
+                    setActionError("");
+                    setEvents([]);
+                    updatePreviewUrl("");
+                  }}>New audit</button>
+                </div>
+                <WorkflowBanner events={events} busy={busy} detailStatus={detail?.status} detailTraces={detail?.state?.node_trace} />
+              </section>
+            )}
+            {actionError && !detail && <div role="alert" className="alert alert-err">{actionError}</div>}
+            {detail && (
 
-          {detail ? (
             <AuditDetailPanel
               detail={detail}
               previewUrl={previewUrl}
@@ -537,18 +414,6 @@ export default function InvoiceAuditorPage() {
               onQuickSwitchRole={(nextRole, nextEmail) => handleRoleChange(nextRole, nextEmail)}
               actionError={actionError}
             />
-          ) : (
-            <section className="card" style={{ textAlign: "center", padding: "2rem 1.25rem" }}>
-              <h3 style={{ margin: "0 0 0.4rem", fontSize: "1.05rem" }}>
-                Ready to Audit Your First Document
-              </h3>
-              <p style={{ margin: "0 auto", maxWidth: "600px", color: "var(--muted)", fontSize: "0.88rem", lineHeight: 1.5 }}>
-                Pick one of the sample scenarios above (such as <strong>Clean Cloud Invoice</strong> or{" "}
-                <strong>Math Overcharge</strong>), upload your own invoice PDF, or click any past audit in{" "}
-                <strong>Review Queue &amp; Ledger</strong> to inspect its extracted line items, math proof,
-                3-way PO check, and Human-in-the-Loop approval controls.
-              </p>
-            </section>
           )}
         </>
       )}
@@ -568,14 +433,15 @@ export default function InvoiceAuditorPage() {
           >
             <div>
               <h2 style={{ margin: 0, fontSize: "1.1rem" }}>
-                Review Queue &amp; Audit Ledger ({filteredHistory.length})
+                Invoices ({filteredHistory.length})
               </h2>
               <p style={{ margin: "0.25rem 0 0", color: "var(--muted)", fontSize: "0.84rem" }}>
-                Click any row to open its full side-by-side document preview, math proof, and approval gate.
+                Select an invoice to see the document, checks and decision.
               </p>
             </div>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               <input
+                aria-label="Search audits"
                 placeholder="Search vendor, invoice #, PO, file..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -588,6 +454,7 @@ export default function InvoiceAuditorPage() {
               >
                 <option value="ALL">All Decisions</option>
                 <option value="PENDING_REVIEW">Needs Human Review</option>
+                <option value="APPROVED">All approved</option>
                 <option value="AUTO_APPROVED">Auto-Approved</option>
                 <option value="HUMAN_APPROVED">Approved by Reviewer</option>
                 <option value="REJECTED">Rejected</option>
@@ -612,7 +479,7 @@ export default function InvoiceAuditorPage() {
                 {filteredHistory.length === 0 ? (
                   <tr>
                     <td colSpan={7} style={{ textAlign: "center", padding: "2rem", color: "var(--muted)" }}>
-                      No matching audit runs yet. Submit an invoice on the Audit Desk tab.
+                      {history.length ? "No matches. Try another search or filter." : "No audits yet. Start one from the audit desk."}
                     </td>
                   </tr>
                 ) : (
@@ -621,8 +488,15 @@ export default function InvoiceAuditorPage() {
                       key={run.thread_id}
                       className={`clickable-row ${run.thread_id === activeThreadId ? "selected-row" : ""}`}
                       onClick={() => {
+                        if (busy || !token) return;
+                        setEvents([]);
+                        setDetail(null);
+                        setSelectedFile(null);
                         setMainTab("desk");
-                        void loadThread(run.thread_id, token, 1);
+                        setBusy(true);
+                        void loadThread(run.thread_id, token)
+                          .catch(() => setActionError("Could not open this invoice. Try again from audit history."))
+                          .finally(() => setBusy(false));
                       }}
                     >
                       <td>
@@ -670,6 +544,7 @@ export default function InvoiceAuditorPage() {
 
       {/* Tab 3: POs & Policy Rules */}
       {mainTab === "pos" && <PurchaseOrdersPanel purchaseOrders={purchaseOrders} />}
+      </div>
     </main>
   );
 }

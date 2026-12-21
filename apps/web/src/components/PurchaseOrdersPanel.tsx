@@ -76,11 +76,10 @@ export function PurchaseOrdersPanel({ purchaseOrders }: PurchaseOrdersPanelProps
       <section className="card">
         <div style={{ marginBottom: "0.85rem" }}>
           <h2 style={{ margin: 0, fontSize: "1.1rem" }}>
-            Active Purchase Orders &amp; 3-Way Match Registry ({purchaseOrders.length})
+            Purchase orders ({purchaseOrders.length})
           </h2>
           <p style={{ margin: "0.3rem 0 0", color: "var(--muted)", fontSize: "0.86rem" }}>
-            Reference these Purchase Orders when testing invoices. The compliance agent validates billed
-            totals against Approved Budget, Prior Billed Spend, and Goods Receipt Note (GRN) amounts.
+            Compare invoice totals with the approved budget, prior invoices and goods received.
           </p>
         </div>
 
@@ -92,13 +91,14 @@ export function PurchaseOrdersPanel({ purchaseOrders }: PurchaseOrdersPanelProps
                 <th>Approved Vendor</th>
                 <th>Category</th>
                 <th>Approved Budget</th>
-                <th>Invoiced / GRN</th>
+                <th>Invoiced / received</th>
                 <th>Utilization</th>
                 <th>VP Sign-off</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody>
+              {purchaseOrders.length === 0 && <tr><td colSpan={8}>No purchase orders available.</td></tr>}
               {purchaseOrders.map((po) => {
                 const approvedNum = Number(po.approved_amount) || 0;
                 const pct = approvedNum > 0 ? Math.min(100, Math.round((po.invoiced_so_far / approvedNum) * 100)) : 0;
@@ -117,7 +117,7 @@ export function PurchaseOrdersPanel({ purchaseOrders }: PurchaseOrdersPanelProps
                     <td className="mono" style={{ fontSize: "0.82rem" }}>
                       {formatMoney(po.invoiced_so_far, po.currency)} /{" "}
                       <span style={{ color: "var(--muted)" }}>
-                        GRN {formatMoney(po.received_amount, po.currency)}
+                        {formatMoney(po.received_amount, po.currency)}
                       </span>
                     </td>
                     <td style={{ minWidth: "130px" }}>
@@ -147,21 +147,21 @@ export function PurchaseOrdersPanel({ purchaseOrders }: PurchaseOrdersPanelProps
 
       <section className="card">
         <h2 style={{ margin: "0 0 0.35rem", fontSize: "1.1rem" }}>
-          Company Procurement Rules Checked by Policy RAG
+          Procurement rules
         </h2>
         <p style={{ margin: "0 0 0.9rem", color: "var(--muted)", fontSize: "0.86rem" }}>
-          Indexed from <code>company_procurement_policy.pdf</code> and enforced via deterministic thresholds plus semantic LLM review.
+          Invoice checks use the rules in <code>company_procurement_policy.pdf</code>.
         </p>
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
             gap: "0.75rem",
           }}
         >
           {KEY_POLICY_RULES.map((rule) => (
             <div key={rule.id} className="card-subtle">
-              <div style={{ fontWeight: 700, fontSize: "0.86rem", color: "#93c5fd" }}>
+              <div style={{ fontWeight: 700, fontSize: "0.86rem", color: "var(--text)" }}>
                 {rule.id}: {rule.title}
               </div>
               <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.25rem", lineHeight: 1.4 }}>

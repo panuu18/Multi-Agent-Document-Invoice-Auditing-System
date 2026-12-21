@@ -14,32 +14,32 @@ const STAGES = [
   {
     id: "extract_node",
     step: "1",
-    name: "Document Extractor",
-    desc: "Gemini Vision reads vendor, invoice #, PO, tax & line items into strict schema.",
+    name: "Read invoice",
+    desc: "Read the vendor, invoice number and line items.",
   },
   {
     id: "math_check_node",
     step: "2",
-    name: "Deterministic Math",
-    desc: "Pure Python Decimal verifies every line item, subtotal, tax & total (±$0.02).",
+    name: "Check totals",
+    desc: "Recalculate each line, tax and total.",
   },
   {
     id: "compliance_node",
     step: "3",
-    name: "3-Way PO & RAG",
-    desc: "Checks duplicates, vendor registry, PO/GRN budget & procurement policy PDF.",
+    name: "Match records",
+    desc: "Check for duplicates and compare orders, receipts and policy.",
   },
   {
     id: "auditor_node",
     step: "4",
-    name: "Risk & Triage",
-    desc: "Combines deterministic hard-stops with LLM rationale to assign LOW / MED / HIGH.",
+    name: "Assess risk",
+    desc: "Rate the risk based on the findings.",
   },
   {
     id: "final_gate",
     step: "5",
-    name: "Approval / Ledger",
-    desc: "LOW auto-approves; HIGH pauses at LangGraph interrupt for Finance sign-off.",
+    name: "Decide",
+    desc: "Record the outcome or request a review.",
   },
 ] as const;
 
@@ -119,8 +119,8 @@ export function WorkflowBanner({
       {STAGES.map((stage, idx) => (
         <div key={stage.id} className={stageClass(stage.id, idx)}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
-            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#93c5fd" }}>
-              AGENT {stage.step}
+            <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--primary)" }}>
+              STEP {stage.step}
             </span>
             <span className="mono" style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
               {stageStatusLabel(stage.id, idx)}

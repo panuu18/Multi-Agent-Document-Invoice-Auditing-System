@@ -139,7 +139,7 @@ export function AuditDetailPanel({
           }}
         >
           <div>
-            <h3 style={{ margin: 0, fontSize: "1.02rem" }}>Source Document Preview</h3>
+            <h3 style={{ margin: 0, fontSize: "1.02rem" }}>Invoice preview</h3>
             <div className="mono" style={{ fontSize: "0.76rem", color: "var(--muted)", marginTop: "0.2rem" }}>
               {filename} · Uploaded by {createdBy}
             </div>
@@ -169,7 +169,7 @@ export function AuditDetailPanel({
 
         <div
           style={{
-            background: "#060911",
+            background: "var(--bg)",
             border: "1px solid var(--border)",
             borderRadius: "10px",
             overflow: "hidden",
@@ -187,12 +187,12 @@ export function AuditDetailPanel({
             />
           ) : (
             <p style={{ color: "var(--muted)", padding: "2rem", textAlign: "center", fontSize: "0.88rem" }}>
-              Document preview unavailable for this historical entry.
+              A preview is unavailable for this invoice.
             </p>
           )}
         </div>
         {stateObj.truncated && (
-          <p style={{ fontSize: "0.76rem", color: "#fcd34d", marginTop: "0.55rem", marginBottom: 0 }}>
+          <p style={{ fontSize: "0.76rem", color: "var(--amber)", marginTop: "0.55rem", marginBottom: 0 }}>
             Note: Large document truncated to {stateObj.pages_rendered} pages for Vision extraction.
           </p>
         )}
@@ -277,12 +277,12 @@ export function AuditDetailPanel({
                     }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#fca5a5" }}>
+                      <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "var(--crimson)" }}>
                         {info.label}
                       </div>
                       <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{info.help}</div>
                     </div>
-                    <code style={{ fontSize: "0.72rem", color: "#fca5a5" }}>{code}</code>
+                    <code style={{ fontSize: "0.72rem", color: "var(--crimson)" }}>{code}</code>
                   </div>
                 );
               })}
@@ -301,15 +301,13 @@ export function AuditDetailPanel({
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-              <strong style={{ color: "#fcd34d", fontSize: "0.94rem" }}>
-                Human-in-the-Loop Approval Required
+              <strong style={{ color: "var(--amber)", fontSize: "0.94rem" }}>
+                Reviewer approval required
               </strong>
-              <span className="badge badge-PENDING_REVIEW">LangGraph Checkpoint Paused</span>
+              <span className="badge badge-PENDING_REVIEW">Awaiting decision</span>
             </div>
             <p style={{ margin: "0.4rem 0 0.75rem", fontSize: "0.83rem", color: "var(--text-soft)", lineHeight: 1.45 }}>
-              Payment release is held pending authorized sign-off. Server-side Separation of Duties (SoD)
-              prevents the uploader (<code style={{ color: "#fcd34d" }}>{createdBy}</code>) from approving
-              their own submission.
+              Payment is on hold until someone other than the uploader approves this invoice.
             </p>
 
             {!canSubmitDecision ? (
@@ -335,7 +333,7 @@ export function AuditDetailPanel({
               htmlFor="hitl-notes"
               style={{ display: "block", fontSize: "0.78rem", color: "var(--muted)", marginBottom: "0.35rem" }}
             >
-              Reviewer Audit Notes (saved permanently to audit ledger)
+              Review notes (saved to the audit record)
             </label>
             <textarea
               id="hitl-notes"
@@ -366,7 +364,7 @@ export function AuditDetailPanel({
               </span>
             </div>
             {actionError && (
-              <p style={{ color: "#fca5a5", margin: "0.6rem 0 0", fontSize: "0.83rem" }}>
+              <p style={{ color: "var(--crimson)", margin: "0.6rem 0 0", fontSize: "0.83rem" }}>
                 {actionError}
               </p>
             )}
@@ -384,10 +382,11 @@ export function AuditDetailPanel({
         )}
 
         {/* Sub-Navigation Tabs */}
-        <div className="sub-tabs" role="tablist">
+        <div className="sub-tabs" role="group" aria-label="Audit details">
           <button
             type="button"
             className={`sub-tab ${subTab === "overview" ? "active" : ""}`}
+            aria-pressed={subTab === "overview"}
             onClick={() => setSubTab("overview")}
           >
             Overview &amp; Line Items
@@ -395,6 +394,7 @@ export function AuditDetailPanel({
           <button
             type="button"
             className={`sub-tab ${subTab === "math" ? "active" : ""}`}
+            aria-pressed={subTab === "math"}
             onClick={() => setSubTab("math")}
           >
             Math Check{" "}
@@ -403,16 +403,18 @@ export function AuditDetailPanel({
           <button
             type="button"
             className={`sub-tab ${subTab === "compliance" ? "active" : ""}`}
+            aria-pressed={subTab === "compliance"}
             onClick={() => setSubTab("compliance")}
           >
-            PO, Vendor &amp; Policy RAG
+            Compliance checks
           </button>
           <button
             type="button"
             className={`sub-tab ${subTab === "trace" ? "active" : ""}`}
+            aria-pressed={subTab === "trace"}
             onClick={() => setSubTab("trace")}
           >
-            Agent Trace ({traces.length})
+            Audit steps ({traces.length})
           </button>
         </div>
 
@@ -511,8 +513,8 @@ export function AuditDetailPanel({
                 >
                   <strong>
                     {mathRes.passed
-                      ? "Deterministic Decimal Verification Passed"
-                      : "Deterministic Decimal Arithmetic Failure"}
+                      ? "Invoice calculations match"
+                      : "Invoice calculations differ"}
                   </strong>
                   <div style={{ marginTop: "0.3rem", fontSize: "0.84rem" }}>
                     All arithmetic is verified in pure Python <code>Decimal</code> (never by an LLM).
@@ -545,7 +547,7 @@ export function AuditDetailPanel({
                   </div>
                 </div>
                 {mathRes.rounding_notice && (
-                  <p style={{ fontSize: "0.82rem", color: "#93c5fd" }}>{mathRes.rounding_notice}</p>
+                  <p style={{ fontSize: "0.82rem", color: "var(--text-soft)" }}>{mathRes.rounding_notice}</p>
                 )}
                 {mathRes.discrepancies && mathRes.discrepancies.length > 0 && (
                   <div style={{ display: "grid", gap: "0.5rem" }}>
@@ -649,15 +651,15 @@ export function AuditDetailPanel({
                     ))}
                   </div>
                 ) : (
-                  <p style={{ margin: "0 0 0.65rem", fontSize: "0.84rem", color: "#6ee7b7" }}>
+                  <p style={{ margin: "0 0 0.65rem", fontSize: "0.84rem", color: "var(--emerald)" }}>
                     No procurement policy violations found.
                   </p>
                 )}
 
                 {policyRes.retrieved_clauses && policyRes.retrieved_clauses.length > 0 && (
                   <details>
-                    <summary style={{ cursor: "pointer", fontSize: "0.83rem", color: "#93c5fd", fontWeight: 600 }}>
-                      View Retrieved Policy Clauses via Vector RAG ({policyRes.retrieved_clauses.length})
+                    <summary style={{ cursor: "pointer", fontSize: "0.83rem", color: "var(--text-soft)", fontWeight: 600 }}>
+                      View relevant policy clauses ({policyRes.retrieved_clauses.length})
                     </summary>
                     <div style={{ display: "grid", gap: "0.45rem", marginTop: "0.6rem" }}>
                       {policyRes.retrieved_clauses.map((c, idx) => (
@@ -667,7 +669,7 @@ export function AuditDetailPanel({
                             fontSize: "0.8rem",
                             padding: "0.55rem 0.7rem",
                             borderRadius: "8px",
-                            background: "rgba(7, 11, 20, 0.7)",
+                            background: "transparent",
                             border: "1px solid var(--border)",
                           }}
                         >
@@ -705,7 +707,7 @@ export function AuditDetailPanel({
                 Thread ID: {detail.thread_id}
               </span>
               {Object.keys(usage).length > 0 && (
-                <span className="mono" style={{ fontSize: "0.78rem", color: "#93c5fd" }}>
+                <span className="mono" style={{ fontSize: "0.78rem", color: "var(--text-soft)" }}>
                   Tokens — Input: {usage.input_tokens ?? 0} · Output: {usage.output_tokens ?? 0} · Total:{" "}
                   {usage.total_tokens ?? 0}
                 </span>
